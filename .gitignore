@@ -1,0 +1,7 @@
+# întrebările cu răspunsurile corecte nu ajung pe GitHub
+private/
+# conține parola contului de host
+firebase_info.txt
+*.log
+.firebase/
+node_modules/
