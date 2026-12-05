@@ -1,33 +1,55 @@
 {
   "rules": {
-    "session": {
-      ".read": "auth != null",
-      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'"
-    },
-    "players": {
-      ".read": "auth != null",
-      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
+    "hosts": {
       "$uid": {
-        "name": {
-          ".write": "auth != null && auth.uid === $uid",
-          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
-        },
-        "joinedAt": {
-          ".write": "auth != null && auth.uid === $uid",
-          ".validate": "newData.isNumber() && newData.val() <= now"
-        }
+        ".read": "auth != null && auth.uid === $uid"
       }
     },
-    "answers": {
-      ".read": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
-      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
-      "$key": {
-        "$uid": {
-          ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('session/status').val() === 'question' && root.child('session/current_q/key').val() === $key && now <= root.child('session/current_q/endsAt').val() && root.child('players').child($uid).child('name').exists()",
-          ".validate": "newData.hasChildren(['c', 't'])",
-          "c": { ".validate": "newData.isString() && newData.val().matches(/^[ABCD]$/)" },
-          "t": { ".validate": "newData.val() === now" },
-          "$other": { ".validate": false }
+    "hostGames": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && root.child('hosts').child($uid).exists()"
+      }
+    },
+    "games": {
+      "$code": {
+        ".read": "auth != null && data.child('host').val() === auth.uid",
+        ".write": "auth != null && root.child('hosts').child(auth.uid).exists() && ((data.exists() && data.child('host').val() === auth.uid) || (!data.exists() && newData.child('host').val() === auth.uid))",
+        ".validate": "$code.length === 6 && $code.matches(/^[0-9]+$/)",
+        "host": {
+          ".validate": "!data.exists() || newData.val() === data.val()"
+        },
+        "session": {
+          ".read": "auth != null"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            "name": {
+              ".write": "auth != null && auth.uid === $uid && root.child('games').child($code).child('session').child('status').exists() && root.child('games').child($code).child('session').child('status').val() !== 'final'",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "joinedAt": {
+              ".write": "auth != null && auth.uid === $uid && root.child('games').child($code).child('session').child('status').exists() && root.child('games').child($code).child('session').child('status').val() !== 'final'",
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            }
+          }
+        },
+        "turn": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid"
+          }
+        },
+        "answers": {
+          "$key": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('games').child($code).child('players').child($uid).child('name').exists() && ((root.child('games').child($code).child('session').child('status').val() === 'question' && root.child('games').child($code).child('session').child('current_q').child('key').val() === $key && newData.child('c').val() !== '-' && now <= root.child('games').child($code).child('session').child('current_q').child('endsAt').val()) || (root.child('games').child($code).child('session').child('status').val() === 'playing' && root.child('games').child($code).child('turn').child($uid).child('key').val() === $key && (newData.child('c').val() === '-' || now <= root.child('games').child($code).child('turn').child($uid).child('endsAt').val())))",
+              ".validate": "newData.hasChildren(['c', 't'])",
+              "c": { ".validate": "newData.isString() && (newData.val() === '-' || newData.val().matches(/^[ABCD]$/))" },
+              "t": { ".validate": "newData.val() === now" },
+              "$other": { ".validate": false }
+            }
+          }
         }
       }
     }
