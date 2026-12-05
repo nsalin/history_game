@@ -11,3 +11,9 @@ export function plural(n, one, many) {
   const de = n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? "de " : "";
   return `${n} ${de}${many}`;
 }
+
+// Codul jocului, ușor de citit de pe proiector: „482 913”.
+export function spaced(code) {
+  const c = String(code || "");
+  return `${c.slice(0, 3)} ${c.slice(3)}`;
+}
