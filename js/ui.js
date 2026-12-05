@@ -1,0 +1,13 @@
+export const LETTERS = ["A", "B", "C", "D"];
+export const SHAPES = { A: "▲", B: "◆", C: "●", D: "■" };
+
+export function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+// „1 jucător”, „5 jucători”, „20 de jucători” (în română, „de” apare de la 20 în sus).
+export function plural(n, one, many) {
+  if (n === 1) return `1 ${one}`;
+  const de = n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? "de " : "";
+  return `${n} ${de}${many}`;
+}
