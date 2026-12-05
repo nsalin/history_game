@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "session": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'"
+    },
+    "players": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
+      "$uid": {
+        "name": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+        },
+        "joinedAt": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isNumber() && newData.val() <= now"
+        }
+      }
+    },
+    "answers": {
+      ".read": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
+      ".write": "auth != null && auth.uid === 'dEZdXEQnb5h3kEwGNN0DRR6GH272'",
+      "$key": {
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('session/status').val() === 'question' && root.child('session/current_q/key').val() === $key && now <= root.child('session/current_q/endsAt').val() && root.child('players').child($uid).child('name').exists()",
+          ".validate": "newData.hasChildren(['c', 't'])",
+          "c": { ".validate": "newData.isString() && newData.val().matches(/^[ABCD]$/)" },
+          "t": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
