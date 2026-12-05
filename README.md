@@ -1,12 +1,22 @@
 # ÎN FORMĂ! · Quiz
 
 Un joc de tip Kahoot, făcut de noi pentru prezentarea despre psihologia Gestalt.
-Proiectorul arată întrebarea, iar jucătorii răspund de pe telefon.
+Proiectorul arată codul QR și clasamentul, iar jucătorii răspund de pe telefon. Fiecare joc are codul lui de 6 cifre, deci pot rula mai multe jocuri deodată.
 
 | Pagina | Pentru cine | Ce face |
 |---|---|---|
-| [`host.html`](host.html) | laptopul de la proiector | încarcă întrebările, deschide lobby-ul cu cod QR, conduce jocul, calculează punctele și exportă rezultatele |
-| [`index.html`](index.html) | telefoanele | intrare cu nume, cele 4 butoane colorate, rezultatul după fiecare întrebare |
+| [`host.html`](host.html) | laptopul de la proiector | încarcă întrebările, creează jocuri, arată lobby-ul cu cod QR, conduce jocul, calculează punctele și exportă rezultatele |
+| [`index.html`](index.html) | telefoanele | intrare cu codul jocului și un nume, cele 4 butoane colorate, rezultatul după fiecare întrebare |
+
+## Cele două moduri
+
+Modul se alege la crearea fiecărui joc:
+
+- **În ritmul fiecăruia** (implicit):
+  - Fiecare jucător trece la întrebarea următoare imediat ce a răspuns, fără să-i aștepte pe ceilalți.
+  - După fiecare răspuns, telefonul arată 2 secunde dacă a fost corect și câte puncte a primit. Nu arată varianta corectă, ca să nu se poată sufla în sală.
+  - Pe proiector apare clasamentul live, cu progresul fiecăruia.
+- **Toți odată**: întrebarea apare pe proiector, toți răspund în același timp, iar host-ul trece mai departe cu Spațiu (întrebare → răspunsul corect → clasament).
 
 ## Cum funcționează
 
@@ -18,19 +28,27 @@ Jocul are trei straturi, separate între ele:
    - host-ul intră cu email și parolă.
 3. **Paginile** sunt statice (HTML, CSS, JavaScript cu module ES), fără build. Sunt găzduite pe GitHub Pages.
 
+Pagina host-ului punctează răspunsurile. În modul „în ritmul fiecăruia”, ea trimite fiecărui jucător și întrebarea următoare. De aceea, cât durează jocul, trebuie să fie deschisă o pagină de host cu același cont.
+
 Datele din baza de date:
 
 | Nod | Cine scrie | Cine citește |
 |---|---|---|
-| `/session` | doar host-ul (starea jocului, întrebarea curentă **fără** răspunsul corect, iar după expirarea timpului răspunsul corect și statistica) | toți cei conectați |
-| `/players/{uid}` | jucătorul își scrie numele; doar host-ul scrie scorul | toți cei conectați |
-| `/answers/{întrebare}/{uid}` | jucătorul, **o singură dată**, doar cât întrebarea e deschisă și timpul nu a expirat | doar host-ul |
+| `/hosts/{uid}` | nimeni din joc; se completează din Firebase Console (conturile care pot crea jocuri) | fiecare cont își vede doar intrarea lui |
+| `/hostGames/{uid}/{cod}` | host-ul (lista „Jocurile mele”) | doar host-ul respectiv |
+| `/games/{cod}/quiz` | host-ul: întrebările **cu** răspunsurile corecte | doar host-ul jocului |
+| `/games/{cod}/session` | host-ul: starea jocului; în modul „toți odată”, și întrebarea curentă, **fără** răspunsul corect | toți cei conectați |
+| `/games/{cod}/players/{uid}` | jucătorul își scrie numele; doar host-ul scrie scorul și progresul | toți cei conectați |
+| `/games/{cod}/turn/{uid}` | host-ul: întrebarea curentă a jucătorului și dacă a răspuns bine la cea dinainte (modul „în ritmul fiecăruia”) | doar jucătorul respectiv |
+| `/games/{cod}/answers/{întrebare}/{uid}` | jucătorul, **o singură dată**, doar la întrebarea lui curentă și doar cât timp e deschisă | doar host-ul |
+| `/games/{cod}/results` | host-ul: punctele pentru fiecare răspuns, folosite la export | doar host-ul |
 
-Răspunsurile corecte rămân în browserul host-ului până se închide întrebarea. Ce blochează regulile din [`database.rules.json`](database.rules.json):
+Ce blochează regulile din [`database.rules.json`](database.rules.json):
 
 - **Scorul:** un jucător nu își poate scrie singur scorul și nu poate schimba numele altcuiva.
-- **Răspunsul:** nu poate răspunde de două ori, nu poate răspunde după oprirea timpului și nu poate răspunde la o întrebare care nu e cea curentă.
-- **Răspunsurile celorlalți:** nu le poate citi.
+- **Răspunsul:** nu poate răspunde de două ori, nu poate răspunde după expirarea timpului și nu poate răspunde la o întrebare la care n-a ajuns.
+- **Ce nu vede jucătorul:** răspunsurile corecte, răspunsurile celorlalți și întrebările lor curente.
+- **Jocurile:** doar conturile din `/hosts` pot crea jocuri, iar fiecare host își vede și își modifică doar jocurile lui.
 
 ## 1. Pregătirea Firebase (o singură dată)
 
@@ -38,9 +56,8 @@ Proiectul este `kahootgame-e3e34`. Configurația lui e deja în [`js/config.js`]
 
 1. **Authentication → Sign-in method:**
    - activează **Anonymous**, pentru jucători;
-   - activează **Email/Password**, pentru host.
-2. **Authentication → Users:** contul de host există deja. UID-ul lui este scris în [`database.rules.json`](database.rules.json), în 4 locuri. Dacă schimbați contul de host, înlocuiți UID-ul în toate cele 4 locuri.
-3. **Realtime Database → Rules:** lipește tot conținutul fișierului [`database.rules.json`](database.rules.json) și apasă **Publish**.
+   - activează **Email/Password**, pentru host-uri.
+2. **Realtime Database → Rules:** lipește tot conținutul fișierului [`database.rules.json`](database.rules.json) și apasă **Publish**.
    - Variantă din terminal, din acest folder:
 
      ```powershell
@@ -49,8 +66,14 @@ Proiectul este `kahootgame-e3e34`. Configurația lui e deja în [`js/config.js`]
      npx -y firebase-tools@15 deploy --only database --project kahootgame-e3e34
      ```
 
-   - Verificare: în `host.html`, după autentificare, trebuie să apară **„✓ Contul are drept de host.”** Dacă apare avertismentul „Regulile publicate… nu dau drept de host”, înseamnă că în Firebase sunt alte reguli decât cele din fișier.
-4. Opțional: **Google Cloud Console → APIs & Services → Credentials**. Poți restrânge cheia browserului la adresele site-ului (*HTTP referrers*), de exemplu `https://nsalin.github.io/*`.
+3. **Realtime Database → Data:** adaugă contul de host în lista `hosts`.
+   - UID-ul contului e în **Authentication → Users**, coloana *User UID*. Îl arată și `host.html`, după autentificare, cu butonul **Copiază**.
+   - Lângă numele bazei de date apasă **+**. La *Key* scrie `hosts`, apoi apasă **+** lângă el și adaugă un copil: *Key* = UID-ul, *Value* = `true`. Apasă **Add**.
+   - Pentru încă un host: creează-i cont în **Authentication → Users** și adaugă-i UID-ul tot sub `hosts`. Ca să scoți un host, șterge-i cheia.
+4. Verificare: în `host.html`, după autentificare, trebuie să apară **„✓ Contul are drept de host.”**
+   - „Regulile publicate în Firebase nu sunt cele ale jocului”: publică din nou `database.rules.json` (pasul 2).
+   - „Contul acesta nu e în lista de host-uri”: adaugă UID-ul afișat sub `hosts` (pasul 3).
+5. Opțional: **Google Cloud Console → APIs & Services → Credentials**. Poți restrânge cheia browserului la adresele site-ului (*HTTP referrers*), de exemplu `https://nsalin.github.io/*`.
    - Pentru autentificarea cu email/parolă și cea anonimă nu trebuie să adaugi domeniul la *Authorized domains*.
 
 ## 2. Întrebările
@@ -64,7 +87,7 @@ Primul rând al foii conține exact aceste coloane:
 - **Variante:** `A`–`D`. Sunt necesare cel puțin 2 (de exemplu, pentru Adevărat/Fals).
 - **`correct`:** litera variantei corecte.
 - **`time`:** între 5 și 240 de secunde. Dacă e gol, se folosesc 20.
-- **`image`:** opțională. Poate fi:
+- **`image`:** opțională. În modul „în ritmul fiecăruia” apare și pe telefon. Poate fi:
   - o cale din site (de exemplu `img/q1.svg`);
   - o adresă publică a unei imagini;
   - un link Google Drive spre o imagine partajată „Oricine are linkul”.
@@ -73,20 +96,22 @@ Primul rând al foii conține exact aceste coloane:
 
 Ai trei feluri de a încărca întrebările în `host.html`:
 
-1. **Fișier `.xlsx` sau `.csv` de pe laptop.** E cel mai sigur: răspunsurile nu pleacă de pe laptop, iar jocul merge și dacă rețeaua blochează `docs.google.com`. Întrebările prezentării sunt în `private/intrebari.xlsx`. Acest fișier nu ajunge pe GitHub.
+1. **Fișier `.xlsx` sau `.csv` de pe laptop.** Merge și dacă rețeaua blochează `docs.google.com`. Întrebările prezentării sunt în `private/intrebari.xlsx`. Acest fișier nu ajunge pe GitHub.
 2. **Linkul obișnuit al foii Google Sheets.** Foaia trebuie partajată „Oricine are linkul · Vizualizator”.
    - Pagina citește întâi exportul CSV. Dacă browserul îl blochează, încearcă varianta `gviz`.
    - În varianta `gviz`, Google ghicește tipul fiecărei coloane. Celulele cu numere dintr-o coloană cu text pot ieși goale, așa că verifică tabelul.
 3. **Linkul din „Fișier → Partajare → Publicați pe web”.** Merge atât linkul paginii, cât și cel de CSV.
 
-Oricine are linkul foii poate vedea răspunsurile corecte, deci nu-l da jucătorilor. Linkul folosit ultima dată rămâne salvat în browserul host-ului.
+Oricine are linkul foii poate vedea răspunsurile corecte, deci nu-l da jucătorilor.
+
+Ultimele întrebări încărcate rămân salvate în browserul host-ului, și după o reîncărcare a paginii. La crearea unui joc, întrebările se copiază în joc. Acolo le poate citi doar host-ul.
 
 ## 3. Publicarea pe GitHub Pages
 
 Site-ul stă în repository-ul public [`nsalin/history_game`](https://github.com/nsalin/history_game). E publicat cu GitHub Pages din ramura `main`, folderul rădăcină (**Settings → Pages → Deploy from a branch**).
 
 - host: <https://nsalin.github.io/history_game/host.html>
-- jucători: <https://nsalin.github.io/history_game/> (codul QR din lobby duce aici)
+- jucători: <https://nsalin.github.io/history_game/> (codul QR din lobby duce aici, cu codul jocului inclus)
 
 Pentru o modificare, urcă din nou fișierele schimbate:
 - fie cu `relay.py push <fișier> --name <cale în repository>` (câte un commit pentru fiecare fișier);
@@ -96,24 +121,48 @@ Pages republică site-ul în aproximativ un minut.
 
 Tot ce e în repository e public. De aceea întrebările cu răspunsuri (`private/`) și parola (`firebase_info.txt`) nu se urcă niciodată. `.gitignore` le exclude doar când folosești `git`. Cu `relay.py` sau cu drag-and-drop pe github.com, trebuie să le lași deoparte de mână.
 
-## 4. În ziua prezentării
+## 4. Un joc, pas cu pas
 
 1. Pe laptopul de la proiector deschide `host.html` și intră cu contul de host.
 2. Încarcă întrebările (foaia sau fișierul `.xlsx`) și verifică tabelul.
-3. Apasă **Deschide lobby-ul**. Jucătorii scanează codul QR și își scriu numele.
+3. La **Joc nou**, alege modul și apasă **Creează jocul**. Lobby-ul arată codul QR, adresa site-ului și codul jocului.
+   - Jucătorii scanează codul QR, sau deschid adresa și scriu codul. Apoi își scriu numele.
    - Cu **×** scoți un nume nepotrivit.
-4. Apasă **Pornește jocul**. Tastele de pe host:
-   - **Spațiu**, **Enter**, **→** sau **PageDown**: pasul următor (întrebare → răspunsul corect → clasament → …);
+4. Apasă **Pornește jocul** (sau Spațiu).
+   - **În ritmul fiecăruia:**
+     - Pe telefoane apare o numărătoare de 3 secunde, apoi prima întrebare. Fiecare merge mai departe în ritmul lui.
+     - Dacă timpul expiră, telefonul arată „N-ai răspuns” și trece la întrebarea următoare.
+     - Pe proiector apare clasamentul live. Cine întârzie poate intra și după start, cu același cod.
+     - Jocul se încheie singur când au terminat toți. Îl poți opri și mai devreme, cu **Încheie jocul**.
+   - **Toți odată:**
+     - **Spațiu**, **Enter**, **→** sau **PageDown** trec la pasul următor.
+     - Întrebarea se închide singură când a expirat timpul sau când au răspuns toți.
    - **F**: ecran complet.
-
-   Întrebarea se închide singură când a expirat timpul sau când au răspuns toți.
 5. La final apare podiumul. **Descarcă rezultatele (.xlsx)** salvează un fișier cu foile Clasament, Răspunsuri, Întrebări și Sesiune.
 
-Dacă pagina host-ului se reîncarcă în timpul jocului, butonul **Continuă jocul** reia de unde a rămas.
+**Jocurile mele** păstrează toate jocurile host-ului, cu codul, modul și starea lor:
 
-Punctajul: un răspuns corect dat imediat primește 1000 de puncte. Valoarea scade liniar până la 500 la expirarea timpului. Un răspuns greșit primește 0. La egalitate de puncte, contează numărul de răspunsuri corecte, apoi cine a intrat primul.
+- **Deschide** reia jocul: lobby-ul, jocul în desfășurare sau podiumul.
+- **Rezultate** descarcă oricând fișierul `.xlsx`.
+- **Șterge** elimină jocul, cu jucătorii și răspunsurile lui.
 
-Testează rețeaua laptopului de la proiector cu o zi înainte. Laptopurile de firmă pot bloca `docs.google.com`; în acest caz folosește fișierul `.xlsx`. Pe planul gratuit Spark sunt permise până la 100 de conexiuni simultane, suficient pentru o sală de curs.
+**Mai multe jocuri deodată:** fiecare joc are codul lui, iar jucătorii și scorurile nu se amestecă.
+
+- Un joc nou se poate crea din aceeași pagină (**← Jocurile mele** → **Joc nou**), din altă filă sau de pe alt laptop, cu un cont de host.
+- Jocurile „în ritmul fiecăruia” merg mai departe cât timp e deschisă o pagină de host cu același cont, chiar dacă afișează altceva.
+- Pentru „toți odată”, ține câte o filă pentru fiecare joc.
+- Dacă pagina host-ului se reîncarcă, revine la jocul pe care îl afișa.
+
+**Punctajul:**
+
+- Un răspuns corect dat imediat primește 1000 de puncte. Valoarea scade liniar până la 500 la expirarea timpului.
+- Un răspuns greșit primește 0.
+- La egalitate de puncte, contează numărul de răspunsuri corecte, apoi cine a intrat primul.
+
+**Înainte de prezentare:**
+
+- Testează rețeaua laptopului de la proiector cu o zi înainte. Laptopurile de firmă pot bloca `docs.google.com`; în acest caz folosește fișierul `.xlsx`.
+- Pe planul gratuit Spark sunt permise până la 100 de conexiuni simultane, în total pentru toate jocurile. E suficient pentru o sală de curs.
 
 ## 5. Testare locală, cu emulatoarele Firebase
 
@@ -124,22 +173,26 @@ npx -y firebase-tools@15 emulators:start --only auth,database --project demo-inf
 python -m http.server 8765
 ```
 
-Apoi creează în emulator un cont de host cu UID-ul din reguli:
+Apoi creează în emulator un cont de host și pune-l în lista `hosts`:
 
 ```powershell
-$body = @{ localId = 'dEZdXEQnb5h3kEwGNN0DRR6GH272'; email = 'host@test.local'; password = 'parola-de-test' } | ConvertTo-Json
+$h = @{ Authorization = 'Bearer owner' }
+$body = @{ localId = 'hostDeTest01'; email = 'host@test.local'; password = 'parola-de-test' } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-informa/accounts' `
-  -Headers @{ Authorization = 'Bearer owner' } -ContentType 'application/json' -Body $body
+  -Headers $h -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Method Put -Uri 'http://127.0.0.1:9000/hosts/hostDeTest01.json?ns=demo-informa-default-rtdb' `
+  -Headers $h -ContentType 'application/json' -Body 'true'
 ```
 
-Deschide `http://127.0.0.1:8765/host.html?emu` și `http://127.0.0.1:8765/index.html?emu`. Parametrul `?emu` conectează paginile la emulatoare, nu la proiectul real.
+Deschide `http://127.0.0.1:8765/host.html?emu`. Codul QR din lobby duce la pagina jucătorilor, tot în modul emulator. Parametrul `?emu` conectează paginile la emulatoare, nu la proiectul real.
 
 ## Fișiere
 
 | Fișier | Ce conține |
 |---|---|
-| [`js/config.js`](js/config.js) | configurația Firebase și setările jocului (timp implicit, puncte, toleranța de rețea) |
+| [`js/config.js`](js/config.js) | configurația Firebase și setările jocului (timp implicit, puncte, toleranța de rețea, pauza dintre întrebări) |
 | [`js/host.js`](js/host.js), [`js/player.js`](js/player.js) | logica paginii host-ului și a telefonului |
+| [`js/selfplay.js`](js/selfplay.js) | modul „în ritmul fiecăruia”: punctarea fiecărui răspuns și trimiterea întrebării următoare |
 | [`js/questions.js`](js/questions.js) | citirea întrebărilor din foaie sau fișier și validarea lor |
 | [`js/scoring.js`](js/scoring.js), [`js/results.js`](js/results.js) | punctajul, clasamentul și exportul `.xlsx` |
 | [`database.rules.json`](database.rules.json) | regulile de securitate ale bazei de date |
