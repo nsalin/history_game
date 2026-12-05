@@ -15,4 +15,6 @@ export const GAME = {
   defaultTime: 20,     // secunde, când coloana „time” e goală
   maxPoints: 1000,     // răspuns corect dat instantaneu; scade până la jumătate la final de timp
   graceMs: 1500,       // răspunsurile aflate pe drum când expiră timpul mai sunt acceptate atât
+  feedbackMs: 2000,    // „în ritmul fiecăruia”: cât stă rezultatul pe telefon înainte de întrebarea următoare
+  leadMs: 3000,        // „în ritmul fiecăruia”: numărătoarea de dinaintea primei întrebări
 };
