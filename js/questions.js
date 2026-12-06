@@ -3,17 +3,30 @@
 import { GAME } from "./config.js";
 import { LETTERS } from "./ui.js";
 
-const ALIASES = {
-  question: ["question", "intrebare", "întrebare", "intrebarea", "întrebarea"],
-  A: ["a"], B: ["b"], C: ["c"], D: ["d"],
-  correct: ["correct", "corect", "raspuns corect", "răspuns corect", "raspuns", "răspuns"],
-  time: ["time", "timp", "secunde", "timp (s)"],
-  image: ["image", "imagine", "img", "url imagine", "imagine (url)"],
-};
+// Numele coloanelor se recunosc fără diacritice, majuscule sau ce e în paranteze:
+// „Răspuns corect (A, B, C sau D)” → „raspuns corect”, „Varianta A” → „varianta a”. Merg și numele vechi (question, A, correct…).
+function headerKey(header) {
+  return String(header ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+const COLUMNS = [
+  ["question", /^(question|intrebare|intrebarea)$/],
+  ["correct", /^(correct|corect|corecta|raspuns|raspunsul|raspuns corect|raspunsul corect|varianta corecta)$/],
+  ["time", /^(time|timp|timpul|secunde|durata)$/],
+  ["image", /^(image|img|imagine|imaginea|poza|link imagine|url imagine|imagine link|imagine url)$/],
+];
 
 function column(header) {
-  const h = String(header ?? "").trim().toLowerCase();
-  return Object.keys(ALIASES).find((k) => ALIASES[k].includes(h)) || null;
+  const h = headerKey(header);
+  const option = h.match(/^(?:varianta|optiunea|raspunsul|raspuns|option|answer)?\s*([abcd])$/);
+  if (option) return option[1].toUpperCase();
+  const hit = COLUMNS.find(([, re]) => re.test(h));
+  return hit ? hit[0] : null;
 }
 
 // Linkul obișnuit al foii (…/edit#gid=0) se citește prin „export” CSV, cu „gviz” ca rezervă dacă browserul îl blochează.
@@ -25,19 +38,22 @@ export function csvUrls(input) {
   if (pub) return [`${pub[1]}/pub?output=csv${gid ? `&gid=${gid}&single=true` : ""}`];
   const m = url.match(/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/);
   if (m) {
+    // fără gid, Google exportă prima filă a foii
     const base = `https://docs.google.com/spreadsheets/d/${m[1]}`;
-    return [`${base}/export?format=csv&gid=${gid || 0}`, `${base}/gviz/tq?tqx=out:csv&headers=1&gid=${gid || 0}`];
+    const tab = gid ? `&gid=${gid}` : "";
+    return [`${base}/export?format=csv${tab}`, `${base}/gviz/tq?tqx=out:csv&headers=1${tab}`];
   }
   return [url];
 }
 
-// Imaginile din Google Drive (partajate „Oricine are linkul”) se afișează prin adresa de miniatură.
+// Imaginile din Google Drive (partajate „Oricine are linkul”) se afișează prin adresa lor publică de pe googleusercontent.com,
+// care merge și în rețelele care blochează drive.google.com.
 export function imageUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return null;
   if (/drive\.google\.com|docs\.google\.com/.test(s)) {
     const m = s.match(/\/d\/([\w-]{20,})/) || s.match(/[?&]id=([\w-]{20,})/);
-    if (m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1600`;
+    if (m) return `https://lh3.googleusercontent.com/d/${m[1]}=w1600`;
   }
   return s;
 }
@@ -113,7 +129,7 @@ export function normalize(rows) {
     questions.push({ text: r.question, options, letters, correct, time, image: imageUrl(r.image) });
   });
   if (!questions.length && !errors.length) {
-    errors.push("Nu am găsit întrebări. Primul rând trebuie să aibă coloanele: question, A, B, C, D, correct, time, image.");
+    errors.push("Nu am găsit întrebări. Primul rând trebuie să aibă titlurile coloanelor: Întrebare, Varianta A, Varianta B, Varianta C, Varianta D, Răspuns corect, Timp (secunde), Imagine.");
   }
   return { questions, errors };
 }
