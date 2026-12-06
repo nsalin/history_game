@@ -1,15 +1,18 @@
 // Telefonul jucătorului: intră cu codul jocului și un nume (autentificare anonimă), răspunde, vede punctele.
-// „În ritmul fiecăruia”: după fiecare răspuns vede dacă a fost corect (fără varianta corectă) și trece singur mai departe.
-// „Toți odată”: urmează ecranul mare.
+// „În ritmul fiecăruia”: după fiecare răspuns vede dacă a fost corect (fără varianta corectă) și trece singur mai departe;
+// la final poate juca din nou (în clasament contează ultima încercare). „Toți odată”: urmează ecranul mare.
+// Limba ecranului (RO/EN) o alege host-ul pentru fiecare joc.
 import { connect, serverNow } from "./fb.js";
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { ref, onValue, update, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { GAME } from "./config.js";
-import { esc, plural, spaced, SHAPES } from "./ui.js";
+import { esc, spaced, SHAPES } from "./ui.js";
+import { t, setLang, getLang } from "./i18n.js";
 import { ranking } from "./scoring.js";
 
 const app = document.getElementById("app");
 const NAME_KEY = "informa-quiz-nume";
+const LANG_KEY = "informa-quiz-limba";
 let db = null;
 let uid = null;
 let code = null;
@@ -23,17 +26,22 @@ let turn = null;
 let screen = "";
 let timer = null;
 let wake = null;
+let replayAsked = "";
 const passed = new Set();
 
-const answerKey = (gameId, key) => `informa-quiz-raspuns:${gameId}:${key}`;
+const answerKey = (gameId, attempt, key) => `informa-quiz-raspuns:${gameId}:${attempt}:${key}`;
 const cleanCode = (value) => String(value || "").replace(/\s+/g, "");
 const validCode = (value) => /^\d{6}$/.test(cleanCode(value));
 const spinner = `<div class="center fill"><div class="spinner"></div></div>`;
+const tries = (p) => (Array.isArray(p && p.tries) ? p.tries : Object.values((p && p.tries) || {}));
+
+setLang(localStorage.getItem(LANG_KEY) === "en" ? "en" : "ro");
 
 // Redesenează doar când se schimbă ce e pe ecran (semnătura), ca să nu se piardă un clic sau textul scris.
 function show(sig, html, after) {
-  if (sig === screen) return;
-  screen = sig;
+  const key = `${getLang()}|${sig}`;
+  if (key === screen) return;
+  screen = key;
   clearInterval(timer);
   app.innerHTML = html;
   if (after) after();
@@ -48,13 +56,9 @@ function later(ms) {
 function explain(err) {
   const c = String((err && err.code) || "");
   const msg = String((err && err.message) || err);
-  if (c === "auth/admin-restricted-operation" || c === "auth/operation-not-allowed") {
-    return "Jocul nu e pregătit: în Firebase trebuie activată autentificarea anonimă (Authentication → Sign-in method → Anonymous).";
-  }
-  if (c === "auth/network-request-failed") return "Nu e conexiune la internet.";
-  if (/permission.denied/i.test(c) || /permission.denied/i.test(msg)) {
-    return "Jocul nu e pregătit: baza de date nu are încă regulile jocului.";
-  }
+  if (c === "auth/admin-restricted-operation" || c === "auth/operation-not-allowed") return t("explainAnon");
+  if (c === "auth/network-request-failed") return t("explainNetwork");
+  if (/permission.denied/i.test(c) || /permission.denied/i.test(msg)) return t("explainRules");
   return msg;
 }
 
@@ -62,14 +66,23 @@ function fail(err) {
   console.error(err);
   show(`error:${explain(err)}`, `
     <div class="card center">
-      <h2>Ceva n-a mers</h2>
+      <h2>${t("oops")}</h2>
       <p>${esc(explain(err))}</p>
-      <button class="btn" id="reload">Reîncarcă pagina</button>
+      <button class="btn" id="reload">${t("reload")}</button>
     </div>`, () => { document.getElementById("reload").onclick = () => location.reload(); });
 }
 
 function header() {
   return `<div class="brand small"><img src="img/logo.svg" alt=""><span>${esc(GAME.title)}</span></div>`;
+}
+
+// limba aleasă de host pentru jucători; rămâne și pentru ecranul de cod al următorului joc
+function applyLang() {
+  const l = session && (session.lang === "en" || session.lang === "ro") ? session.lang : null;
+  if (l && l !== getLang()) {
+    setLang(l);
+    localStorage.setItem(LANG_KEY, l);
+  }
 }
 
 // ---------------------------------------------------------------- codul jocului
@@ -96,7 +109,7 @@ function setCode(c) {
   history.replaceState(null, "", u);
   if (c) {
     const base = `games/${c}`;
-    unsubs.push(onValue(ref(db, `${base}/session`), (s) => { session = s.val(); sessionReady = true; render(); }, fail));
+    unsubs.push(onValue(ref(db, `${base}/session`), (s) => { session = s.val(); sessionReady = true; applyLang(); render(); }, fail));
     unsubs.push(onValue(ref(db, `${base}/players/${uid}`), (s) => { me = s.val(); meReady = true; render(); }, fail));
     unsubs.push(onValue(ref(db, `${base}/players`), (s) => { players = s.val() || {}; render(); }, fail));
     unsubs.push(onValue(ref(db, `${base}/turn/${uid}`), (s) => { turn = s.val(); render(); }, fail));
@@ -108,16 +121,16 @@ function renderCode(msg = "") {
   show(`code:${msg}`, `
     <div class="brand"><img src="img/logo.svg" alt=""><h1>${esc(GAME.title)}</h1></div>
     <form class="card join" id="codeform" autocomplete="off">
-      <label for="code">Codul jocului</label>
+      <label for="code">${t("codeLabel")}</label>
       <input id="code" class="pin" inputmode="numeric" maxlength="7" required placeholder="123 456" enterkeyhint="go">
-      <button class="btn big" type="submit">Mai departe</button>
+      <button class="btn big" type="submit">${t("next")}</button>
       <p class="hint" id="code-msg">${esc(msg)}</p>
     </form>`, () => {
     const input = document.getElementById("code");
     document.getElementById("codeform").addEventListener("submit", (e) => {
       e.preventDefault();
       if (!validCode(input.value)) {
-        document.getElementById("code-msg").textContent = "Codul are 6 cifre: e pe ecranul mare, sub codul QR.";
+        document.getElementById("code-msg").textContent = t("codeHelp");
         return;
       }
       setCode(cleanCode(input.value));
@@ -132,9 +145,9 @@ function render() {
   if (!uid) return show("loading", spinner);
   if (!code) return renderCode();
   if (!sessionReady || !meReady) return show(`loading:${code}`, spinner);
-  if (!session) return renderCode(`Nu am găsit jocul ${spaced(code)}. Verifică codul de pe ecranul mare.`);
+  if (!session) return renderCode(t("codeNotFound", { code: spaced(code) }));
   if (!me || !me.name) {
-    if (session.status === "final") return renderCode(`Jocul ${spaced(code)} s-a terminat.`);
+    if (session.status === "final") return renderCode(t("codeOver", { code: spaced(code) }));
     return renderJoin();
   }
   if (session.status === "final") return renderFinal();
@@ -151,12 +164,12 @@ function renderJoin() {
   show(`join:${code}`, `
     <div class="brand"><img src="img/logo.svg" alt=""><h1>${esc(GAME.title)}</h1></div>
     <form class="card join" id="join" autocomplete="off">
-      <label for="name">Cum te cheamă?</label>
-      <input id="name" maxlength="20" required value="${esc(saved)}" placeholder="Numele tău" enterkeyhint="go">
-      <button class="btn big" type="submit">Intră în joc</button>
+      <label for="name">${t("nameLabel")}</label>
+      <input id="name" maxlength="20" required value="${esc(saved)}" placeholder="${esc(t("namePlaceholder"))}" enterkeyhint="go">
+      <button class="btn big" type="submit">${t("join")}</button>
       <p class="hint" id="join-msg"></p>
     </form>
-    <p class="hint">Jocul ${spaced(code)} · <button class="link" type="button" id="other">alt cod</button></p>`, () => {
+    <p class="hint">${t("gameLine", { code: spaced(code) })} · <button class="link" type="button" id="other">${t("otherCode")}</button></p>`, () => {
     const form = document.getElementById("join");
     const input = document.getElementById("name");
     if (!saved) input.focus();
@@ -172,7 +185,7 @@ function renderJoin() {
         await update(ref(db, `games/${code}/players/${uid}`), { name, joinedAt: serverTimestamp() });
       } catch (err) {
         console.error(err);
-        document.getElementById("join-msg").textContent = "Nu am putut intra în joc. Mai încearcă o dată.";
+        document.getElementById("join-msg").textContent = t("joinFailed");
         btn.disabled = false;
       }
     });
@@ -181,14 +194,13 @@ function renderJoin() {
 
 function renderWait(s) {
   const n = ranking(players).length;
-  const text = s.status === "lobby" ? "Jocul începe imediat. Privește ecranul mare." : "Așteaptă să înceapă jocul.";
   show(`wait:${me.name}:${n}:${s.status || ""}`, `
     ${header()}
     <div class="card center grow">
       <div class="avatar">${esc(me.name.slice(0, 1).toUpperCase())}</div>
-      <h2>Ești în joc, ${esc(me.name)}!</h2>
-      <p>${text}</p>
-      <p class="muted">${plural(n, "jucător", "jucători")} în joc</p>
+      <h2>${esc(t("youreIn", { name: me.name }))}</h2>
+      <p>${s.status === "lobby" ? t("startsSoon") : t("waitStart")}</p>
+      <p class="muted">${t("inGame", { n })}</p>
     </div>`);
 }
 
@@ -230,15 +242,15 @@ function countdown(startedAt, timeSec, onEnd) {
 
 function renderQuestion(s) {
   const q = s.current_q;
-  const mine = localStorage.getItem(answerKey(s.gameId, q.key));
+  const mine = localStorage.getItem(answerKey(s.gameId, 1, q.key));
   if (mine) return renderSent(s, mine);
   show(`q:${s.gameId}:${q.key}`, `
-    <div class="qhead"><span>Întrebarea ${q.index + 1} din ${s.total}</span><span class="secs" id="secs"></span></div>
+    <div class="qhead"><span>${t("questionOf", { i: q.index + 1, n: s.total })}</span><span class="secs" id="secs"></span></div>
     <div class="tbar"><i id="tbar"></i></div>
     <p class="qtext">${esc(q.text)}</p>
     ${optionsHtml(q)}
     <p class="hint" id="qmsg"></p>`, () => {
-    countdown(q.startedAt || serverNow(), q.time, () => { document.getElementById("qmsg").textContent = "Timpul a expirat."; });
+    countdown(q.startedAt || serverNow(), q.time, () => { document.getElementById("qmsg").textContent = t("timeUp"); });
     app.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => answer(s, q, b.dataset.l)));
   });
 }
@@ -248,12 +260,12 @@ async function answer(s, q, letter) {
   if (navigator.vibrate) navigator.vibrate(30);
   try {
     await set(ref(db, `games/${code}/answers/${q.key}/${uid}`), { c: letter, t: serverTimestamp() });
-    localStorage.setItem(answerKey(s.gameId, q.key), letter);
+    localStorage.setItem(answerKey(s.gameId, 1, q.key), letter);
     renderSent(s, letter);
   } catch (err) {
     console.warn(err);
     const msg = document.getElementById("qmsg");
-    if (msg) msg.textContent = "Prea târziu: răspunsul n-a mai fost primit.";
+    if (msg) msg.textContent = t("tooLate");
   }
 }
 
@@ -262,26 +274,26 @@ function renderSent(s, letter) {
     ${header()}
     <div class="card center grow">
       <div class="badge c-${esc(letter)}">${SHAPES[letter] || ""}</div>
-      <h2>Răspuns trimis!</h2>
-      <p class="muted">Așteaptă să expire timpul…</p>
+      <h2>${t("sent")}</h2>
+      <p class="muted">${t("waitTime")}</p>
     </div>`);
 }
 
 function renderLocked(s) {
   const key = s.current_q ? s.current_q.key : "";
-  const mine = localStorage.getItem(answerKey(s.gameId, key));
+  const mine = localStorage.getItem(answerKey(s.gameId, 1, key));
   show(`locked:${key}:${mine ? 1 : 0}`, `
     ${header()}
     <div class="card center grow">
       <div class="spinner"></div>
-      <h2>Timpul a expirat!</h2>
-      <p class="muted">${mine ? "Se calculează punctele…" : "N-ai răspuns la întrebarea asta."}</p>
+      <h2>${t("timeUpTitle")}</h2>
+      <p class="muted">${mine ? t("calculating") : t("noAnswerHere")}</p>
     </div>`);
 }
 
 function renderResult(s) {
   const r = s.reveal;
-  const mine = localStorage.getItem(answerKey(s.gameId, r.key));
+  const mine = localStorage.getItem(answerKey(s.gameId, 1, r.key));
   const last = me.last && me.last.key === r.key ? me.last : null;
   const answered = Boolean(mine || (last && last.c));
   const ok = last ? Boolean(last.ok) : mine === r.correct;
@@ -290,16 +302,16 @@ function renderResult(s) {
   const list = ranking(players);
   const pos = list.findIndex((p) => p.uid === uid) + 1;
   const options = (s.current_q && s.current_q.options) || {};
-  const title = { ok: "Corect!", bad: "Greșit", none: "N-ai răspuns" }[state];
+  const title = { ok: t("correct"), bad: t("wrong"), none: t("noAnswer") }[state];
   show(`res:${r.key}:${state}:${pts}:${me.score || 0}:${pos}:${list.length}`, `
     ${header()}
     <div class="card center grow result ${state}">
       <div class="big-icon">${state === "ok" ? "✓" : state === "bad" ? "✗" : "…"}</div>
       <h2>${title}</h2>
-      ${state === "ok" ? `<p class="pts">+${plural(pts, "punct", "puncte")}</p>` : `<p>Răspunsul corect: <b>${esc(r.correct)} · ${esc(options[r.correct] || "")}</b></p>`}
+      ${state === "ok" ? `<p class="pts">${t("plusPoints", { n: pts })}</p>` : `<p>${t("correctWas", { l: esc(r.correct), text: esc(options[r.correct] || "") })}</p>`}
       <div class="stats">
-        <div><b>${me.score || 0}</b><span>puncte</span></div>
-        <div><b>${pos || "–"}</b><span>locul din ${list.length}</span></div>
+        <div><b>${me.score || 0}</b><span>${t("points")}</span></div>
+        <div><b>${pos || "–"}</b><span>${t("placeOf", { n: list.length })}</span></div>
       </div>
     </div>`);
 }
@@ -309,124 +321,156 @@ function renderResult(s) {
 function renderSelf() {
   const s = session;
   if (s.status === "lobby") return renderWait(s);
-  const t = turn;
-  if (!t) {
+  const tn = turn;
+  if (!tn) {
     return show("self-wait", `
       ${header()}
-      <div class="card center grow"><div class="spinner"></div><h2>Pregătește-te!</h2><p class="muted">Vine prima întrebare…</p></div>`);
+      <div class="card center grow"><div class="spinner"></div><h2>${t("getReady")}</h2><p class="muted">${t("firstComing")}</p></div>`);
   }
+  const attempt = tn.attempt || 1;
   const now = serverNow();
-  if (now < t.showAt) {
-    later(t.showAt - now);
-    return t.prev ? renderFeedback(t) : renderGetReady(t);
+  if (now < tn.showAt) {
+    later(tn.showAt - now);
+    return tn.prev ? renderFeedback(tn) : renderGetReady(tn);
   }
-  if (t.done) return renderDone();
-  const mine = localStorage.getItem(answerKey(s.gameId, t.key));
-  if (mine) return renderChecking(t, mine);
-  return renderSelfQuestion(t);
+  if (tn.done) {
+    return replayAsked === `${s.gameId}:${attempt}` ? renderPreparing() : renderDone(tn);
+  }
+  const mine = localStorage.getItem(answerKey(s.gameId, attempt, tn.key));
+  if (mine) return renderChecking(tn, mine);
+  return renderSelfQuestion(tn);
 }
 
-function renderGetReady(t) {
-  show(`ready:${session.gameId}:${t.key}`, `
+function renderGetReady(tn) {
+  show(`ready:${session.gameId}:${tn.attempt || 1}:${tn.key}`, `
     ${header()}
     <div class="card center grow">
-      <p class="muted">${t.index ? `Întrebarea ${t.index + 1} în` : "Prima întrebare în"}</p>
+      <p class="muted">${tn.index ? t("questionIn", { i: tn.index + 1 }) : t("firstIn")}</p>
       <div class="countdown" id="cd"></div>
-      <p class="muted">${plural(session.total, "întrebare", "întrebări")} · fiecare în ritmul lui</p>
+      <p class="muted">${t("selfSub", { n: session.total })}</p>
     </div>`, () => {
     const el = document.getElementById("cd");
-    const tick = () => { el.textContent = Math.max(1, Math.ceil((t.showAt - serverNow()) / 1000)); };
+    const tick = () => { el.textContent = Math.max(1, Math.ceil((tn.showAt - serverNow()) / 1000)); };
     tick();
     timer = setInterval(tick, 200);
   });
 }
 
-function renderSelfQuestion(t) {
-  show(`sq:${session.gameId}:${t.key}`, `
-    <div class="qhead"><span>Întrebarea ${t.index + 1} din ${session.total}</span><span class="secs" id="secs"></span></div>
+function renderSelfQuestion(tn) {
+  show(`sq:${session.gameId}:${tn.attempt || 1}:${tn.key}`, `
+    <div class="qhead"><span>${t("questionOf", { i: tn.index + 1, n: session.total })}</span><span class="secs" id="secs"></span></div>
     <div class="tbar"><i id="tbar"></i></div>
-    <p class="qtext">${esc(t.text)}</p>
-    ${t.image ? `<img class="qimg" src="${esc(t.image)}" alt="" onerror="this.remove()">` : ""}
-    ${optionsHtml(t, t.image ? " withimg" : "")}
+    <p class="qtext">${esc(tn.text)}</p>
+    ${tn.image ? `<img class="qimg" src="${esc(tn.image)}" alt="" onerror="this.remove()">` : ""}
+    ${optionsHtml(tn, tn.image ? " withimg" : "")}
     <p class="hint" id="qmsg"></p>`, () => {
-    countdown(t.startedAt, t.time, () => pass(t));
-    app.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => answerSelf(t, b.dataset.l)));
+    countdown(tn.startedAt, tn.time, () => pass(tn));
+    app.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => answerSelf(tn, b.dataset.l)));
   });
 }
 
-async function answerSelf(t, letter) {
+async function answerSelf(tn, letter) {
   clearInterval(timer);
   lockButtons(letter);
   if (navigator.vibrate) navigator.vibrate(30);
   const gameId = session.gameId;
   try {
-    await set(ref(db, `games/${code}/answers/${t.key}/${uid}`), { c: letter, t: serverTimestamp() });
-    localStorage.setItem(answerKey(gameId, t.key), letter);
+    await set(ref(db, `games/${code}/answers/${tn.key}/${uid}`), { c: letter, t: serverTimestamp() });
+    localStorage.setItem(answerKey(gameId, tn.attempt || 1, tn.key), letter);
     render();
   } catch (err) {
     console.warn(err);
     const msg = document.getElementById("qmsg");
-    if (msg) msg.textContent = "Prea târziu: răspunsul n-a mai fost primit.";
+    if (msg) msg.textContent = t("tooLate");
   }
 }
 
 // La expirarea timpului telefonul anunță singur „fără răspuns”, ca să primească imediat întrebarea următoare.
-async function pass(t) {
+async function pass(tn) {
   const gameId = session.gameId;
-  const id = `${gameId}:${t.key}`;
+  const id = `${gameId}:${tn.attempt || 1}:${tn.key}`;
   if (passed.has(id)) return;
   passed.add(id);
   const msg = document.getElementById("qmsg");
-  if (msg) msg.textContent = "Timpul a expirat.";
+  if (msg) msg.textContent = t("timeUp");
   try {
-    await set(ref(db, `games/${code}/answers/${t.key}/${uid}`), { c: "-", t: serverTimestamp() });
-    localStorage.setItem(answerKey(gameId, t.key), "-");
+    await set(ref(db, `games/${code}/answers/${tn.key}/${uid}`), { c: "-", t: serverTimestamp() });
+    localStorage.setItem(answerKey(gameId, tn.attempt || 1, tn.key), "-");
   } catch (err) {
     console.warn(err);
   }
   render();
 }
 
-function renderChecking(t, mine) {
+function renderChecking(tn, mine) {
   const late = mine === "-";
-  show(`chk:${session.gameId}:${t.key}`, `
+  show(`chk:${session.gameId}:${tn.attempt || 1}:${tn.key}`, `
     ${header()}
     <div class="card center grow${late ? " result none" : ""}">
-      ${late ? `<div class="big-icon">…</div><h2>Timpul a expirat</h2>` : `<div class="badge c-${esc(mine)}">${SHAPES[mine] || ""}</div><h2>Răspuns trimis!</h2>`}
+      ${late ? `<div class="big-icon">…</div><h2>${t("timeUpTitle")}</h2>` : `<div class="badge c-${esc(mine)}">${SHAPES[mine] || ""}</div><h2>${t("sent")}</h2>`}
       <div class="spinner"></div>
     </div>`);
 }
 
-function renderFeedback(t) {
-  const p = t.prev;
+function renderFeedback(tn) {
+  const p = tn.prev;
   const state = p.none ? "none" : p.ok ? "ok" : "bad";
-  const title = { ok: "Corect!", bad: "Greșit", none: "N-ai răspuns" }[state];
-  const detail = { ok: `<p class="pts">+${plural(p.pts, "punct", "puncte")}</p>`, bad: "<p>0 puncte la întrebarea asta.</p>", none: "<p>Timpul a expirat.</p>" }[state];
-  const after = t.done ? "Ai răspuns la toate întrebările." : `Urmează întrebarea ${t.index + 1} din ${session.total}…`;
-  show(`fb:${session.gameId}:${p.key}:${state}:${me.score || 0}`, `
+  const title = { ok: t("correct"), bad: t("wrong"), none: t("noAnswer") }[state];
+  const detail = { ok: `<p class="pts">${t("plusPoints", { n: p.pts })}</p>`, bad: `<p>${t("zeroHere")}</p>`, none: `<p>${t("timeUp")}</p>` }[state];
+  const after = tn.done ? t("allAnswered") : t("upNext", { i: tn.index + 1, n: session.total });
+  show(`fb:${session.gameId}:${tn.attempt || 1}:${p.key}:${state}:${me.score || 0}`, `
     ${header()}
     <div class="card center grow result ${state}">
       <div class="big-icon">${state === "ok" ? "✓" : state === "bad" ? "✗" : "…"}</div>
       <h2>${title}</h2>
       ${detail}
-      <div class="stats"><div><b>${me.score || 0}</b><span>puncte în total</span></div></div>
+      <div class="stats"><div><b>${me.score || 0}</b><span>${t("totalPoints")}</span></div></div>
       <p class="muted">${after}</p>
     </div>`);
 }
 
-function renderDone() {
+function renderDone(tn) {
   const list = ranking(players);
   const pos = list.findIndex((p) => p.uid === uid) + 1;
   const left = list.filter((p) => (p.progress || 0) < session.total).length;
-  show(`done:${me.score || 0}:${pos}:${list.length}:${left}`, `
+  const attempt = tn.attempt || 1;
+  const before = tries(me);
+  show(`done:${attempt}:${me.score || 0}:${pos}:${list.length}:${left}`, `
     ${header()}
     <div class="card center grow final">
       <div class="medal">🏁</div>
-      <h2>Ai terminat!</h2>
-      <p class="pts">${plural(me.score || 0, "punct", "puncte")}</p>
-      <p>${plural(me.correct || 0, "răspuns corect", "răspunsuri corecte")} din ${session.total}</p>
-      <p class="muted">Deocamdată ești pe locul ${pos || "–"} din ${list.length}.${left ? ` Mai joacă ${plural(left, "coleg", "colegi")}.` : ""}</p>
-    </div>`);
+      <h2>${t("done")}</h2>
+      <p class="pts">${t("pointsN", { n: me.score || 0 })}</p>
+      <p>${t("correctOfTotal", { c: me.correct || 0, n: session.total })}</p>
+      <p class="muted">${t("placeSoFar", { pos: pos || "–", n: list.length })}${left ? ` ${t("othersPlaying", { n: left })}` : ""}</p>
+      ${attempt > 1 ? `<p class="muted">${t("attemptLine", { n: attempt, before: before.join(", ") })}</p>` : ""}
+      <button class="btn big again" id="again">${t("playAgain")} ↻</button>
+      <p class="hint" id="again-msg"></p>
+    </div>`, () => {
+    document.getElementById("again").onclick = () => playAgain(tn);
+  });
+}
+
+// „Joacă din nou”: telefonul răspunde la ecranul de final (cheia „again”), iar host-ul pornește o nouă încercare.
+async function playAgain(tn) {
+  const id = `${session.gameId}:${tn.attempt || 1}`;
+  replayAsked = id;
+  render();
+  try {
+    await set(ref(db, `games/${code}/answers/${tn.key}/${uid}`), { c: "-", t: serverTimestamp() });
+  } catch (err) {
+    console.warn(err);
+    if (replayAsked === id) replayAsked = "";
+    render();
+    const msg = document.getElementById("again-msg");
+    if (msg) msg.textContent = t("replayFailed");
+  }
+}
+
+function renderPreparing() {
+  show(`prep:${session.gameId}:${replayAsked}`, `
+    ${header()}
+    <div class="card center grow"><div class="spinner"></div><h2>${t("getReady")}</h2><p class="muted">${t("preparing")}</p></div>`);
 }
 
 // ---------------------------------------------------------------- finalul (ambele moduri)
@@ -439,10 +483,10 @@ function renderFinal() {
     ${header()}
     <div class="card center grow final">
       <div class="medal">${medal}</div>
-      <h2>${pos ? `Locul ${pos} din ${list.length}` : "Jocul s-a terminat"}</h2>
-      <p class="pts">${plural(me.score || 0, "punct", "puncte")}</p>
-      <p>${plural(me.correct || 0, "răspuns corect", "răspunsuri corecte")}</p>
-      <p class="muted">Mulțumim că ai jucat! Cinci părți, un întreg.</p>
+      <h2>${pos ? t("placeOfN", { pos, n: list.length }) : t("gameOver")}</h2>
+      <p class="pts">${t("pointsN", { n: me.score || 0 })}</p>
+      <p>${t("correctN", { n: me.correct || 0 })}</p>
+      <p class="muted">${t("thanks")}</p>
     </div>`);
 }
 
