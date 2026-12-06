@@ -19,7 +19,7 @@ Modul se alege la crearea fiecărui joc:
   - **Joacă din nou:** cine a terminat poate relua întrebările de la început, cât timp jocul e în desfășurare.
     - Scorul i se resetează, iar în clasament contează ultima încercare.
     - Host-ul vede pe proiector „încercarea 2 · înainte: …”. Toate încercările, cu toate răspunsurile, sunt în exportul `.xlsx`.
-    - Jocul se încheie singur când au terminat toți, inclusiv reluările, sau când host-ul apasă **Încheie jocul**. După aceea nu se mai poate relua.
+    - Jocul nu se încheie singur, ca butonul să rămână la îndemâna tuturor, inclusiv a ultimului care termină. Îl încheie host-ul, cu **Încheie jocul** sau cu Spațiu după ce au terminat toți. După aceea nu se mai poate relua.
 - **Toți odată**: întrebarea apare pe proiector, toți răspund în același timp, iar host-ul trece mai departe cu Spațiu (întrebare → răspunsul corect → clasament).
 
 ## Cum funcționează
@@ -100,6 +100,7 @@ Primul rând al foii conține titlurile coloanelor:
   - Pagina afișează poza de la adresa ei publică de pe `lh3.googleusercontent.com`. Adresa asta merge și în rețelele care blochează `drive.google.com`.
   - Merge și o cale din site (de exemplu `img/q1.svg`) sau adresa publică a oricărei imagini de pe internet.
   - Ca să schimbi o poză, urci alta în Drive și îi pui linkul în foaie. Jocurile create după aceea o folosesc, fără nicio modificare pe site.
+  - Pozele se descarcă dinainte: telefonul o ia pe cea a întrebării următoare cât arată rezultatul sau numărătoarea, iar proiectorul le ia pe toate din lobby. Locul pozei e rezervat pe ecran, așa că butoanele nu se mișcă dacă poza întârzie.
 - **Titlurile coloanelor:** se recunosc și fără diacritice și fără ce e în paranteze (de exemplu `Raspuns corect`, `Timp`, `Imagine`). Merg și numele vechi: `question`, `A`–`D`, `correct`, `time`, `image`.
 - **Limbile:** lângă întrebări (coloanele J și K) sunt două setări, **Limba host-ului (RO/EN)** și **Limba jucătorilor (RO/EN)**, completate pe primul rând, din listă.
   - Pot fi diferite: de exemplu host-ul în română și jucătorii în engleză.
@@ -151,7 +152,7 @@ Tot ce e în repository e public. De aceea întrebările cu răspunsuri (`privat
      - Dacă timpul expiră, telefonul arată „N-ai răspuns” și trece la întrebarea următoare.
      - Pe proiector apare clasamentul live. Cine întârzie poate intra și după start, cu același cod.
      - Cine a terminat poate apăsa **Joacă din nou** și reia întrebările de la început. În clasament contează ultima încercare, iar pe proiector apare „încercarea 2 · înainte: …”.
-     - Jocul se încheie singur când au terminat toți, inclusiv reluările. Îl poți opri și mai devreme, cu **Încheie jocul**.
+     - Jocul nu se încheie singur. Când au terminat toți, pe proiector apare „Toți au terminat. Apasă Spațiu pentru podium.”, iar **Încheie jocul** devine butonul principal. Îl poți încheia și mai devreme, cu **Încheie jocul** (cere confirmare; cine n-a terminat rămâne cu punctele de până atunci).
    - **Toți odată:**
      - **Spațiu**, **Enter**, **→** sau **PageDown** trec la pasul următor.
      - Întrebarea se închide singură când a expirat timpul sau când au răspuns toți.
