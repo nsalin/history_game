@@ -228,7 +228,7 @@ function renderQuestions() {
   if (!el) return;
   const { questions, errors, source } = loaded;
   if (!questions.length && !errors.length) {
-    el.innerHTML = `<p class="muted">Coloanele foii: question · A · B · C · D · correct · time · image. Răspunsurile corecte se salvează în joc, unde le poate citi doar host-ul.</p>`;
+    el.innerHTML = `<p class="muted">Coloanele foii: Întrebare · Varianta A–D · Răspuns corect · Timp (secunde) · Imagine (link Google Drive, opțional). Răspunsurile corecte se salvează în joc, unde le poate citi doar host-ul.</p>`;
     return;
   }
   el.innerHTML = `
