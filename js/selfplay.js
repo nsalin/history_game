@@ -9,18 +9,16 @@ import { points } from "./scoring.js";
 const NODES = ["session", "players", "turn", "answers", "results"];
 
 export class SelfEngine {
-  constructor(db, code, quiz, hostUid) {
+  constructor(db, code, quiz) {
     this.db = db;
     this.code = code;
     this.questions = quiz.questions;
-    this.hostUid = hostUid;
     this.data = {};
     this.unsubs = [];
     this.pending = new Set();
     this.timer = null;
     this.queued = false;
     this.stopped = false;
-    this.finishing = false;
     this.pauseUntil = 0;
   }
 
@@ -93,22 +91,16 @@ export class SelfEngine {
     }
     const total = this.questions.length;
     let wake = Infinity;
-    let active = 0;
-    let allDone = true;
-    let lastShow = 0;
     for (const [uid, p] of Object.entries(d.players || {})) {
       if (!p || !p.name) continue;
-      active += 1;
       const attempt = p.attempt || 1;
       const done = this.progress(uid);
       const turn = (d.turn || {})[uid];
       const stale = !turn || (turn.attempt || 1) !== attempt;
-      if (done < total) allDone = false;
       if (this.pending.has(uid)) continue;
       if (done >= total) {
         if (stale || !turn.done) this.deliver(uid, done, now + 500, attempt);
         else if (d.answers && d.answers.again && d.answers.again[uid]) this.replay(uid, p, attempt);
-        else lastShow = Math.max(lastShow, turn.showAt || 0);
         continue;
       }
       if (stale || turn.done || turn.index !== done) {
@@ -126,11 +118,7 @@ export class SelfEngine {
       if (now >= deadline) this.resolve(uid, turn, null);
       else wake = Math.min(wake, deadline);
     }
-    if (active > 0 && allDone && this.pending.size === 0) {
-      // jocul se încheie după ce ultimul jucător și-a văzut rezultatul la ultima întrebare
-      if (now >= lastShow) this.finish();
-      else wake = Math.min(wake, lastShow);
-    }
+    // Jocul nu se încheie singur: cine a terminat poate juca din nou până când host-ul apasă „Încheie jocul”.
     this.wakeAt(wake);
   }
 
@@ -210,20 +198,5 @@ export class SelfEngine {
         this.pending.delete(uid);
         this.schedule();
       });
-  }
-
-  finish() {
-    if (this.finishing) return;
-    this.finishing = true;
-    update(ref(this.db), {
-      [`games/${this.code}/session/status`]: "final",
-      [`games/${this.code}/session/finishedAt`]: serverTimestamp(),
-      [`hostGames/${this.hostUid}/${this.code}/status`]: "final",
-    }).catch((err) => {
-      console.error(err);
-      this.finishing = false;
-      this.pauseUntil = serverNow() + 3000;
-      this.schedule();
-    });
   }
 }
