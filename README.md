@@ -1,7 +1,7 @@
 # ÎN FORMĂ! · Quiz
 
 Un joc de tip Kahoot, făcut de noi pentru prezentarea despre psihologia Gestalt.
-Proiectorul arată codul QR și clasamentul, iar jucătorii răspund de pe telefon. Fiecare joc are codul lui de 6 cifre, deci pot rula mai multe jocuri deodată.
+Proiectorul arată codul QR și clasamentul, iar jucătorii răspund de pe telefon. Fiecare joc are codul lui de 6 cifre, deci pot rula mai multe jocuri deodată. Interfața e în română sau engleză: host-ul își alege limba lui și, separat, limba jucătorilor.
 
 | Pagina | Pentru cine | Ce face |
 |---|---|---|
@@ -16,6 +16,10 @@ Modul se alege la crearea fiecărui joc:
   - Fiecare jucător trece la întrebarea următoare imediat ce a răspuns, fără să-i aștepte pe ceilalți.
   - După fiecare răspuns, telefonul arată 2 secunde dacă a fost corect și câte puncte a primit. Nu arată varianta corectă, ca să nu se poată sufla în sală.
   - Pe proiector apare clasamentul live, cu progresul fiecăruia.
+  - **Joacă din nou:** cine a terminat poate relua întrebările de la început, cât timp jocul e în desfășurare.
+    - Scorul i se resetează, iar în clasament contează ultima încercare.
+    - Host-ul vede pe proiector „încercarea 2 · înainte: …”. Toate încercările, cu toate răspunsurile, sunt în exportul `.xlsx`.
+    - Jocul se încheie singur când au terminat toți, inclusiv reluările, sau când host-ul apasă **Încheie jocul**. După aceea nu se mai poate relua.
 - **Toți odată**: întrebarea apare pe proiector, toți răspund în același timp, iar host-ul trece mai departe cu Spațiu (întrebare → răspunsul corect → clasament).
 
 ## Cum funcționează
@@ -37,11 +41,12 @@ Datele din baza de date:
 | `/hosts/{uid}` | nimeni din joc; se completează din Firebase Console (conturile care pot crea jocuri) | fiecare cont își vede doar intrarea lui |
 | `/hostGames/{uid}/{cod}` | host-ul (lista „Jocurile mele”) | doar host-ul respectiv |
 | `/games/{cod}/quiz` | host-ul: întrebările **cu** răspunsurile corecte | doar host-ul jocului |
-| `/games/{cod}/session` | host-ul: starea jocului; în modul „toți odată”, și întrebarea curentă, **fără** răspunsul corect | toți cei conectați |
-| `/games/{cod}/players/{uid}` | jucătorul își scrie numele; doar host-ul scrie scorul și progresul | toți cei conectați |
+| `/games/{cod}/session` | host-ul: starea jocului și limba jucătorilor; în modul „toți odată”, și întrebarea curentă, **fără** răspunsul corect | toți cei conectați |
+| `/games/{cod}/players/{uid}` | jucătorul își scrie numele; doar host-ul scrie scorul, progresul și numărul încercării | toți cei conectați |
 | `/games/{cod}/turn/{uid}` | host-ul: întrebarea curentă a jucătorului și dacă a răspuns bine la cea dinainte (modul „în ritmul fiecăruia”) | doar jucătorul respectiv |
-| `/games/{cod}/answers/{întrebare}/{uid}` | jucătorul, **o singură dată**, doar la întrebarea lui curentă și doar cât timp e deschisă | doar host-ul |
-| `/games/{cod}/results` | host-ul: punctele pentru fiecare răspuns, folosite la export | doar host-ul |
+| `/games/{cod}/answers/{întrebare}/{uid}` | jucătorul, **o singură dată**, doar la întrebarea lui curentă și doar cât timp e deschisă. Tot aici scrie și cererea „Joacă din nou” (`answers/again`), răspunzând la ecranul de final | doar host-ul |
+| `/games/{cod}/results` | host-ul: punctele pentru fiecare răspuns din încercarea curentă, folosite la export | doar host-ul |
+| `/games/{cod}/history/{uid}` | host-ul: încercările anterioare ale fiecărui jucător, cu toate răspunsurile | doar host-ul |
 
 Ce blochează regulile din [`database.rules.json`](database.rules.json):
 
@@ -96,6 +101,11 @@ Primul rând al foii conține titlurile coloanelor:
   - Merge și o cale din site (de exemplu `img/q1.svg`) sau adresa publică a oricărei imagini de pe internet.
   - Ca să schimbi o poză, urci alta în Drive și îi pui linkul în foaie. Jocurile create după aceea o folosesc, fără nicio modificare pe site.
 - **Titlurile coloanelor:** se recunosc și fără diacritice și fără ce e în paranteze (de exemplu `Raspuns corect`, `Timp`, `Imagine`). Merg și numele vechi: `question`, `A`–`D`, `correct`, `time`, `image`.
+- **Limbile:** lângă întrebări (coloanele J și K) sunt două setări, **Limba host-ului (RO/EN)** și **Limba jucătorilor (RO/EN)**, completate pe primul rând, din listă.
+  - Pot fi diferite: de exemplu host-ul în română și jucătorii în engleză.
+  - Când host-ul încarcă foaia, pagina lui trece pe limba host-ului din foaie. Limba jucătorilor devine valoarea implicită pentru jocurile noi.
+  - Se recunosc și `Host language` / `Players' language`, iar valorile pot fi scrise și întreg (`Română`, `English`).
+  - Dacă cele două coloane lipsesc, nu se schimbă nimic.
 - **Previzualizare:** după încărcare, host-ul arată un tabel cu întrebările, răspunsurile corecte și pozele. Verifică-l înainte de joc. Rândurile greșite sunt semnalate cu motivul.
 
 Ai trei feluri de a încărca întrebările în `host.html`:
@@ -129,21 +139,29 @@ Tot ce e în repository e public. De aceea întrebările cu răspunsuri (`privat
 ## 4. Un joc, pas cu pas
 
 1. Pe laptopul de la proiector deschide `host.html` și intră cu contul de host.
+   - Limba ecranului se schimbă din comutatorul **RO | EN** din dreapta sus. Pagina o ține minte.
 2. Încarcă întrebările (foaia sau fișierul `.xlsx`) și verifică tabelul.
-3. La **Joc nou**, alege modul și apasă **Creează jocul**. Lobby-ul arată codul QR, adresa site-ului și codul jocului.
+3. La **Joc nou**, alege modul și **Limba jucătorilor** (RO sau EN), apoi apasă **Creează jocul**. Lobby-ul arată codul QR, adresa site-ului și codul jocului.
    - Jucătorii scanează codul QR, sau deschid adresa și scriu codul. Apoi își scriu numele.
    - Cu **×** scoți un nume nepotrivit.
+   - Limba jucătorilor se poate schimba și din lobby (**RO | EN**, sus în dreapta). Telefoanele trec pe loc pe noua limbă.
 4. Apasă **Pornește jocul** (sau Spațiu).
    - **În ritmul fiecăruia:**
      - Pe telefoane apare o numărătoare de 3 secunde, apoi prima întrebare. Fiecare merge mai departe în ritmul lui.
      - Dacă timpul expiră, telefonul arată „N-ai răspuns” și trece la întrebarea următoare.
      - Pe proiector apare clasamentul live. Cine întârzie poate intra și după start, cu același cod.
-     - Jocul se încheie singur când au terminat toți. Îl poți opri și mai devreme, cu **Încheie jocul**.
+     - Cine a terminat poate apăsa **Joacă din nou** și reia întrebările de la început. În clasament contează ultima încercare, iar pe proiector apare „încercarea 2 · înainte: …”.
+     - Jocul se încheie singur când au terminat toți, inclusiv reluările. Îl poți opri și mai devreme, cu **Încheie jocul**.
    - **Toți odată:**
      - **Spațiu**, **Enter**, **→** sau **PageDown** trec la pasul următor.
      - Întrebarea se închide singură când a expirat timpul sau când au răspuns toți.
    - **F**: ecran complet.
-5. La final apare podiumul. **Descarcă rezultatele (.xlsx)** salvează un fișier cu foile Clasament, Răspunsuri, Întrebări și Sesiune.
+5. La final apare podiumul. **Descarcă rezultatele (.xlsx)** salvează un fișier, în limba host-ului, cu foile:
+   - **Clasament:** ultima încercare a fiecăruia, plus numărul de încercări și scorurile anterioare;
+   - **Răspunsuri:** toate răspunsurile, din toate încercările, cu numărul încercării;
+   - **Întrebări:** câți au ales fiecare variantă;
+   - **Încercări:** fiecare încercare a fiecărui jucător, cu scorul ei;
+   - **Sesiune:** codul, modul, limba jucătorilor și data jocului.
 
 **Jocurile mele** păstrează toate jocurile host-ului, cu codul, modul și starea lor:
 
@@ -197,7 +215,8 @@ Deschide `http://127.0.0.1:8765/host.html?emu`. Codul QR din lobby duce la pagin
 |---|---|
 | [`js/config.js`](js/config.js) | configurația Firebase și setările jocului (timp implicit, puncte, toleranța de rețea, pauza dintre întrebări) |
 | [`js/host.js`](js/host.js), [`js/player.js`](js/player.js) | logica paginii host-ului și a telefonului |
-| [`js/selfplay.js`](js/selfplay.js) | modul „în ritmul fiecăruia”: punctarea fiecărui răspuns și trimiterea întrebării următoare |
+| [`js/i18n.js`](js/i18n.js) | toate textele interfeței, în română și engleză |
+| [`js/selfplay.js`](js/selfplay.js) | modul „în ritmul fiecăruia”: punctarea fiecărui răspuns, trimiterea întrebării următoare și reluarea („Joacă din nou”) |
 | [`js/questions.js`](js/questions.js) | citirea întrebărilor din foaie sau fișier și validarea lor |
 | [`js/scoring.js`](js/scoring.js), [`js/results.js`](js/results.js) | punctajul, clasamentul și exportul `.xlsx` |
 | [`database.rules.json`](database.rules.json) | regulile de securitate ale bazei de date |
