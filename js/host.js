@@ -1,11 +1,13 @@
 // Ecranul host-ului (proiectorul): contul, întrebările, jocurile (fiecare cu codul lui), lobby-ul, jocul și rezultatele.
 // Două moduri: „în ritmul fiecăruia” (fiecare telefon trece singur la întrebarea următoare, pe proiector e clasamentul live)
 // și „toți odată” (întrebarea apare pe proiector, iar host-ul trece la următoarea cu Spațiu).
+// Textele sunt în limba host-ului (RO/EN); limba jucătorilor se alege separat, pentru fiecare joc.
 import { connect, serverNow, EMU } from "./fb.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { ref, onValue, get, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { GAME } from "./config.js";
-import { esc, plural, spaced, SHAPES } from "./ui.js";
+import { esc, spaced, SHAPES } from "./ui.js";
+import { t, setLang, getLang, locale, LANGS } from "./i18n.js";
 import { points, ranking } from "./scoring.js";
 import { rowsFromUrl, rowsFromFile, normalize } from "./questions.js";
 import { exportResults } from "./results.js";
@@ -16,28 +18,17 @@ const SHEET_KEY = "informa-quiz-host-foaie";
 const QUIZ_KEY = "informa-quiz-host-intrebari"; // ultimele întrebări încărcate, cu răspunsuri: rămân doar pe laptopul host-ului
 const EMAIL_KEY = "informa-quiz-host-email";
 const MODE_KEY = "informa-quiz-host-mod";
+const LANG_KEY = "informa-quiz-host-limba"; // limba ecranului host-ului
+const PLANG_KEY = "informa-quiz-host-limba-jucatori"; // limba jucătorilor pentru jocurile noi
 const OPEN_KEY = "informa-quiz-host-cod"; // în sessionStorage: jocul afișat în această filă, redeschis după o reîncărcare
 const COLORS = ["#F08A24", "#E63946", "#1FA187", "#9B5DE5", "#3A86FF"];
-const MODES = { self: "În ritmul fiecăruia", sync: "Toți odată" };
-const STATES = { lobby: "în lobby", live: "în desfășurare", final: "terminat" };
-const AUTH_ERRORS = {
-  "auth/invalid-credential": "Email sau parolă greșită.",
-  "auth/invalid-login-credentials": "Email sau parolă greșită.",
-  "auth/wrong-password": "Email sau parolă greșită.",
-  "auth/user-not-found": "Email sau parolă greșită.",
-  "auth/invalid-email": "Adresa de email nu e validă.",
-  "auth/user-disabled": "Contul este dezactivat în Firebase.",
-  "auth/too-many-requests": "Prea multe încercări. Așteaptă puțin și încearcă din nou.",
-  "auth/operation-not-allowed": "Autentificarea cu email și parolă nu e activată: Firebase Console → Authentication → Sign-in method → Email/Password.",
-  "auth/network-request-failed": "Nu e conexiune la internet.",
-};
 
 let auth = null;
 let db = null;
 let user = null;
 let isHost = false;
 let access = ""; // "checking" | "host" | "not-host" | "no-rules"
-let loaded = { questions: [], errors: [], source: "" };
+let loaded = { questions: [], errors: [], settings: {}, source: "" };
 let myGames = {};
 let stopMyGames = null;
 let reopenCode = sessionStorage.getItem(OPEN_KEY);
@@ -54,6 +45,13 @@ let qStart = 0;
 
 const gpath = (path) => `games/${game.code}/${path}`;
 const total = () => game.quiz.questions.length;
+const langOf = (value) => (LANGS.includes(value) ? value : "ro");
+const modeName = (mode) => t(mode === "self" ? "modeSelf" : "modeSync");
+const stateName = (state) => ({ lobby: t("stLobby"), live: t("stLive"), final: t("stFinal") })[state] || state || "";
+const playersLang = () => langOf(localStorage.getItem(PLANG_KEY));
+const fail = (key, err) => t(key, { msg: (err && (err.code || err.message)) || String(err) });
+
+setLang(langOf(localStorage.getItem(LANG_KEY)));
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -106,6 +104,16 @@ function newCode() {
   return String(100000 + (n[0] % 900000));
 }
 
+// comutatorul RO | EN; attr deosebește comutatoarele (limba host-ului, limba jucătorilor)
+function langSwitch(current, attr, label) {
+  return `<span class="langs" role="group" aria-label="${esc(label)}">${LANGS.map((l) => `
+    <button type="button" class="${l === current ? "on" : ""}" data-${attr}="${l}">${l.toUpperCase()}</button>`).join("")}</span>`;
+}
+
+function markLang(attr, value) {
+  root.querySelectorAll(`[data-${attr}]`).forEach((b) => b.classList.toggle("on", b.dataset[attr] === value));
+}
+
 // ---------------------------------------------------------------- pregătirea
 
 function setupView() {
@@ -117,29 +125,31 @@ function setupView() {
     <header class="top">
       <img src="img/logo.svg" alt="">
       <h1>${esc(GAME.title)}</h1>
-      <span class="tag">ecranul host-ului${EMU ? " · emulator" : ""}</span>
+      <span class="tag">${t("hostScreen")}${EMU ? " · emulator" : ""}</span>
+      ${langSwitch(getLang(), "hlang", "Limba ecranului / Screen language")}
     </header>
     <section class="card">
-      <h2><span class="num">1</span>Contul de host</h2>
+      <h2><span class="num">1</span>${t("cardAccount")}</h2>
       <div id="auth"></div>
     </section>
     <section class="card">
-      <h2><span class="num">2</span>Întrebările</h2>
+      <h2><span class="num">2</span>${t("cardQuestions")}</h2>
       <form class="row" id="url-form">
-        <input id="url" type="url" placeholder="Linkul foii Google Sheets (sau al unui fișier CSV)" value="${esc(localStorage.getItem(SHEET_KEY) || "")}">
-        <button class="btn" type="submit">Încarcă</button>
+        <input id="url" type="url" placeholder="${esc(t("sheetPlaceholder"))}" value="${esc(localStorage.getItem(SHEET_KEY) || "")}">
+        <button class="btn" type="submit">${t("load")}</button>
       </form>
-      <label class="file">sau un fișier de pe laptop (.xlsx sau .csv)<input id="file" type="file" accept=".xlsx,.xls,.csv"></label>
+      <label class="file">${t("fileLabel")}<input id="file" type="file" accept=".xlsx,.xls,.csv"></label>
       <div id="qs"></div>
     </section>
     <section class="card">
-      <h2><span class="num">3</span>Joc nou</h2>
+      <h2><span class="num">3</span>${t("cardNew")}</h2>
       <div id="create"></div>
     </section>
     <section class="card">
-      <h2><span class="num">4</span>Jocurile mele</h2>
+      <h2><span class="num">4</span>${t("cardGames")}</h2>
       <div id="games"></div>
     </section>`;
+  root.querySelectorAll("[data-hlang]").forEach((b) => { b.onclick = () => setHostLang(b.dataset.hlang); });
   document.getElementById("url-form").addEventListener("submit", (e) => {
     e.preventDefault();
     loadUrl(document.getElementById("url").value);
@@ -153,6 +163,15 @@ function setupView() {
   renderGames();
 }
 
+// Limba ecranului host-ului: din comutator sau din foaie. Ecranul de pregătire se redesenează imediat.
+function setHostLang(value) {
+  const l = langOf(value);
+  localStorage.setItem(LANG_KEY, l);
+  if (l === getLang()) return;
+  setLang(l);
+  if (phase === "setup") setupView();
+}
+
 function renderAuth() {
   const el = document.getElementById("auth");
   if (!el) return;
@@ -160,31 +179,28 @@ function renderAuth() {
     if (el.querySelector("#login")) return; // nu șterge ce s-a scris deja în formular
     el.innerHTML = `
       <form class="row" id="login">
-        <input id="email" type="email" autocomplete="username" placeholder="Emailul contului de host" required value="${esc(localStorage.getItem(EMAIL_KEY) || "")}">
-        <input id="pass" type="password" autocomplete="current-password" placeholder="Parola" required>
-        <button class="btn" type="submit">Intră</button>
+        <input id="email" type="email" autocomplete="username" placeholder="${esc(t("emailPlaceholder"))}" required value="${esc(localStorage.getItem(EMAIL_KEY) || "")}">
+        <input id="pass" type="password" autocomplete="current-password" placeholder="${esc(t("passPlaceholder"))}" required>
+        <button class="btn" type="submit">${t("signIn")}</button>
       </form>
-      <p class="muted">Contul de host din Firebase (Authentication → Users). Drept de host au conturile din lista <code>hosts</code> a bazei de date.</p>`;
+      <p class="muted">${t("authHint")}</p>`;
     el.querySelector("#login").addEventListener("submit", signIn);
     return;
   }
   const status = {
-    checking: `<p class="muted">Se verifică dreptul de host…</p>`,
-    host: `<p class="ok">✓ Contul are drept de host.</p>`,
-    "no-rules": `
-      <div class="warn"><p><b>Regulile publicate în Firebase nu sunt cele ale jocului.</b> Firebase Console → Realtime Database → Rules:
-      lipește tot fișierul <code>database.rules.json</code>, apasă Publish și reîncarcă pagina.</p></div>`,
+    checking: `<p class="muted">${t("checking")}</p>`,
+    host: `<p class="ok">${t("isHost")}</p>`,
+    "no-rules": `<div class="warn"><p>${t("noRules")}</p></div>`,
     "not-host": `
       <div class="warn">
-        <p><b>Contul acesta nu e în lista de host-uri.</b> Firebase Console → Realtime Database → Data: sub nodul <code>hosts</code>
-        adaugă o cheie cu UID-ul de mai jos și valoarea <code>true</code>, apoi reîncarcă pagina.</p>
-        <p class="uid"><code>${esc(user.uid)}</code> <button class="btn small" id="copy">Copiază</button></p>
+        <p>${t("notHost")}</p>
+        <p class="uid"><code>${esc(user.uid)}</code> <button class="btn small" id="copy">${t("copy")}</button></p>
       </div>`,
   }[access] || "";
-  el.innerHTML = `<p>Conectat: <b>${esc(user.email || user.uid)}</b> <button class="link" id="out">ieși</button></p>${status}`;
+  el.innerHTML = `<p>${t("signedIn")} <b>${esc(user.email || user.uid)}</b> <button class="link" id="out">${t("signOut")}</button></p>${status}`;
   el.querySelector("#out").onclick = () => signOut(auth);
   const copy = el.querySelector("#copy");
-  if (copy) copy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(user.uid).then(() => toast("UID copiat."));
+  if (copy) copy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(user.uid).then(() => toast(t("uidCopied")));
 }
 
 async function signIn(e) {
@@ -198,7 +214,7 @@ async function signIn(e) {
   try {
     await signInWithEmailAndPassword(auth, email, pass);
   } catch (err) {
-    toast(AUTH_ERRORS[err.code] || `Autentificarea n-a mers: ${err.code || err.message}`);
+    toast(t("authErrors")[err.code] || t("authFailed", { code: err.code || err.message }));
     btn.disabled = false;
   }
 }
@@ -228,15 +244,15 @@ function renderQuestions() {
   if (!el) return;
   const { questions, errors, source } = loaded;
   if (!questions.length && !errors.length) {
-    el.innerHTML = `<p class="muted">Coloanele foii: Întrebare · Varianta A–D · Răspuns corect · Timp (secunde) · Imagine (link Google Drive, opțional). Răspunsurile corecte se salvează în joc, unde le poate citi doar host-ul.</p>`;
+    el.innerHTML = `<p class="muted">${t("columnsHint")}</p>`;
     return;
   }
   el.innerHTML = `
-    ${errors.length ? `<div class="warn"><p><b>${plural(errors.length, "problemă", "probleme")}:</b></p><ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
+    ${errors.length ? `<div class="warn"><p><b>${t("problemsN", { n: errors.length })}:</b></p><ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
     ${questions.length ? `
-      <p class="ok">✓ ${plural(questions.length, "întrebare", "întrebări")} din ${esc(source)}</p>
+      <p class="ok">${esc(t("loadedFrom", { n: questions.length, source }))}</p>
       <table class="preview">
-        <thead><tr><th>#</th><th>Întrebarea</th><th>Răspuns corect</th><th>Timp</th><th>Imagine</th></tr></thead>
+        <thead><tr><th>#</th><th>${t("thQuestion")}</th><th>${t("thCorrect")}</th><th>${t("thTime")}</th><th>${t("thImage")}</th></tr></thead>
         <tbody>${questions.map((q, i) => `
           <tr><td>${i + 1}</td><td>${esc(q.text)}</td>
           <td><span class="pill c-${q.correct}">${q.correct}</span> ${esc(q.options[q.correct])}</td>
@@ -251,25 +267,40 @@ function remember(kind) {
   }
 }
 
+// Limbile scrise în foaie se aplică la o încărcare făcută de host (nu la recitirea automată de la pornirea paginii).
+function applySettings(settings) {
+  if (settings && settings.playerLang) localStorage.setItem(PLANG_KEY, settings.playerLang);
+  if (settings && settings.hostLang && settings.hostLang !== getLang()) {
+    setHostLang(settings.hostLang);
+    return true;
+  }
+  return false;
+}
+
+function showLoaded(quiet) {
+  if (!quiet && applySettings(loaded.settings)) return;
+  renderQuestions();
+  renderCreate();
+}
+
 // quiet: la pornirea paginii, dacă foaia nu se poate reciti, rămân întrebările încărcate ultima dată
 async function loadUrl(url, quiet = false) {
   const value = String(url || "").trim();
   if (!value) return;
   localStorage.setItem(SHEET_KEY, value);
   const el = document.getElementById("qs");
-  if (el && !quiet) el.innerHTML = `<p class="muted">Se încarcă întrebările…</p>`;
+  if (el && !quiet) el.innerHTML = `<p class="muted">${t("loading")}</p>`;
   try {
-    loaded = { ...normalize(await rowsFromUrl(value)), source: "foaia Google Sheets" };
+    loaded = { ...normalize(await rowsFromUrl(value)), source: t("sheetSource") };
     remember("url");
   } catch (err) {
     if (quiet && loaded.questions.length) {
-      toast(`Foaia nu s-a putut reciti, așa că rămân întrebările încărcate ultima dată. ${err.message}`);
+      toast(t("rereadFailed", { msg: err.message }));
       return;
     }
-    loaded = { questions: [], errors: [err.message], source: "" };
+    loaded = { questions: [], errors: [err.message], settings: {}, source: "" };
   }
-  renderQuestions();
-  renderCreate();
+  showLoaded(quiet);
 }
 
 async function loadFile(file) {
@@ -277,10 +308,9 @@ async function loadFile(file) {
     loaded = { ...normalize(await rowsFromFile(file)), source: file.name };
     remember("file");
   } catch (err) {
-    loaded = { questions: [], errors: [`Nu am putut citi fișierul: ${err.message}`], source: "" };
+    loaded = { questions: [], errors: [t("fileFailed", { msg: err.message })], settings: {}, source: "" };
   }
-  renderQuestions();
-  renderCreate();
+  showLoaded(false);
 }
 
 function restoreQuestions() {
@@ -291,7 +321,7 @@ function restoreQuestions() {
     saved = null;
   }
   if (saved && Array.isArray(saved.questions) && saved.questions.length) {
-    loaded = { questions: saved.questions, errors: [], source: saved.source || "" };
+    loaded = { questions: saved.questions, errors: [], settings: {}, source: saved.source || "" };
     renderQuestions();
     renderCreate();
   }
@@ -307,15 +337,21 @@ function renderCreate() {
   el.innerHTML = `
     <div class="modes">
       <label class="mode"><input type="radio" name="mode" value="self" ${mode === "self" ? "checked" : ""}>
-        <b>${MODES.self}</b><span>Cine a răspuns trece imediat la întrebarea următoare. Pe proiector apare clasamentul live.</span></label>
+        <b>${t("modeSelf")}</b><span>${t("modeSelfDesc")}</span></label>
       <label class="mode"><input type="radio" name="mode" value="sync" ${mode === "sync" ? "checked" : ""}>
-        <b>${MODES.sync}</b><span>Întrebarea apare pe proiector și toți răspund odată. Treci la următoarea cu Spațiu.</span></label>
+        <b>${t("modeSync")}</b><span>${t("modeSyncDesc")}</span></label>
     </div>
-    <button class="btn big" id="new" ${ready ? "" : "disabled"}>Creează jocul ▶</button>
-    <p class="muted">${!isHost ? "Mai întâi contul de host (pasul 1)." : !loaded.questions.length ? "Apoi încarcă întrebările (pasul 2)."
-      : "Fiecare joc are codul lui, așa că poți rula mai multe jocuri deodată (de exemplu, în file diferite)."}</p>`;
+    <div class="plang"><span>${t("playersLang")}:</span>${langSwitch(playersLang(), "plang", t("playersLang"))}</div>
+    <button class="btn big" id="new" ${ready ? "" : "disabled"}>${t("create")}</button>
+    <p class="muted">${!isHost ? t("needAccount") : !loaded.questions.length ? t("needQuestions") : t("createHint")}</p>`;
   el.querySelectorAll("input[name=mode]").forEach((r) => {
     r.onchange = () => localStorage.setItem(MODE_KEY, r.value);
+  });
+  el.querySelectorAll("[data-plang]").forEach((b) => {
+    b.onclick = () => {
+      localStorage.setItem(PLANG_KEY, b.dataset.plang);
+      markLang("plang", b.dataset.plang);
+    };
   });
   el.querySelector("#new").onclick = () => createGame(el.querySelector("input[name=mode]:checked").value);
 }
@@ -324,28 +360,28 @@ function renderGames() {
   const el = document.getElementById("games");
   if (!el) return;
   if (!isHost) {
-    el.innerHTML = `<p class="muted">Apar după ce intri cu un cont de host.</p>`;
+    el.innerHTML = `<p class="muted">${t("gamesNeedHost")}</p>`;
     return;
   }
   const list = Object.entries(myGames).sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
   if (!list.length) {
-    el.innerHTML = `<p class="muted">Niciun joc încă. Creează unul la pasul 3.</p>`;
+    el.innerHTML = `<p class="muted">${t("noGames")}</p>`;
     return;
   }
-  const when = (t) => (t ? new Date(t).toLocaleString("ro-RO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const when = (ms) => (ms ? new Date(ms).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
   el.innerHTML = `<ul class="games">${list.map(([code, g]) => {
     const e = engines.get(code);
     const here = e && e !== "loading" && !e.stopped;
     return `
       <li data-code="${esc(code)}">
         <span class="gcode">${esc(spaced(code))}</span>
-        <span class="ginfo">${esc(MODES[g.mode] || "")} · ${plural(g.total || 0, "întrebare", "întrebări")}
-          <span class="muted">· ${esc(when(g.createdAt))}${here ? " · punctat de această filă" : ""}</span></span>
-        <span class="st st-${esc(g.status || "")}">${esc(STATES[g.status] || g.status || "")}</span>
+        <span class="ginfo">${esc(modeName(g.mode))} · ${t("questionsN", { n: g.total || 0 })} · ${esc(String(g.lang || "ro").toUpperCase())}
+          <span class="muted">· ${esc(when(g.createdAt))}${here ? ` · ${t("scoredHere")}` : ""}</span></span>
+        <span class="st st-${esc(g.status || "")}">${esc(stateName(g.status))}</span>
         <span class="gact">
-          <button class="btn small" data-open="${esc(code)}">Deschide</button>
-          <button class="btn small ghost" data-export="${esc(code)}">Rezultate</button>
-          <button class="btn small ghost" data-del="${esc(code)}">Șterge</button>
+          <button class="btn small" data-open="${esc(code)}">${t("open")}</button>
+          <button class="btn small ghost" data-export="${esc(code)}">${t("results")}</button>
+          <button class="btn small ghost" data-del="${esc(code)}">${t("remove")}</button>
         </span>
       </li>`;
   }).join("")}</ul>`;
@@ -367,7 +403,7 @@ function watchMyGames() {
     }
   }, (err) => {
     stopMyGames = null;
-    toast(`Nu am putut citi jocurile: ${err.code || err.message}`);
+    toast(fail("gamesReadFailed", err));
   });
 }
 
@@ -410,6 +446,7 @@ async function createGame(mode) {
   const btn = document.getElementById("new");
   if (btn) btn.disabled = true;
   const questions = loaded.questions;
+  const lang = playersLang();
   try {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const code = newCode();
@@ -420,16 +457,16 @@ async function createGame(mode) {
           createdAt: serverTimestamp(),
           mode,
           quiz: { source: loaded.source, questions },
-          session: { status: "lobby", mode, total: questions.length, gameId: `${code}-${Date.now().toString(36)}` },
+          session: { status: "lobby", mode, lang, total: questions.length, gameId: `${code}-${Date.now().toString(36)}` },
         },
-        [`hostGames/${user.uid}/${code}`]: { createdAt: serverTimestamp(), mode, total: questions.length, source: loaded.source, status: "lobby" },
+        [`hostGames/${user.uid}/${code}`]: { createdAt: serverTimestamp(), mode, lang, total: questions.length, source: loaded.source, status: "lobby" },
       });
       await openGame(code);
       return;
     }
-    toast("Nu am găsit un cod liber. Mai încearcă o dată.");
+    toast(t("noFreeCode"));
   } catch (err) {
-    toast(`Nu am putut crea jocul: ${err.code || err.message}`);
+    toast(fail("createFailed", err));
   }
   if (btn) btn.disabled = false;
 }
@@ -443,12 +480,12 @@ async function openGame(code) {
   try {
     data = (await get(ref(db, `games/${code}`))).val();
   } catch (err) {
-    toast(`Nu am putut deschide jocul: ${err.code || err.message}`);
+    toast(fail("openFailed", err));
     setupView();
     return;
   }
   if (!data || !data.quiz || !data.session) {
-    toast(`Jocul ${spaced(code)} nu mai există.`);
+    toast(t("gameGone", { code: spaced(code) }));
     setupView();
     return;
   }
@@ -482,11 +519,12 @@ function route() {
 
 function onSession(s) {
   if (!s) {
-    toast("Jocul a fost șters.");
+    toast(t("gameDeleted"));
     setupView();
     return;
   }
   game.session = s;
+  if (phase === "lobby") markLang("glang", langOf(s.lang));
   if (game.mode !== "self") return;
   if (s.status === "final" && phase !== "final") finalView();
   else if (s.status === "playing" && phase === "lobby") boardView();
@@ -505,27 +543,27 @@ async function exportGame(code) {
   try {
     const v = (await get(ref(db, `games/${code}`))).val();
     if (!v || !v.quiz) {
-      toast("Jocul nu mai există.");
+      toast(t("gameMissing"));
       return;
     }
     exportResults({
-      code, mode: v.mode, createdAt: v.createdAt, source: v.quiz.source || "", questions: v.quiz.questions || [],
-      players: v.players || {}, results: v.results || {},
+      code, mode: v.mode, lang: v.session && v.session.lang, createdAt: v.createdAt, source: v.quiz.source || "",
+      questions: v.quiz.questions || [], players: v.players || {}, results: v.results || {}, history: v.history || {},
     });
   } catch (err) {
-    toast(`Nu am putut exporta rezultatele: ${err.code || err.message}`);
+    toast(fail("exportFailed", err));
   }
 }
 
 async function deleteGame(code) {
-  if (!confirm(`Ștergi jocul ${spaced(code)}, cu jucătorii și răspunsurile lui?`)) return;
+  if (!confirm(t("confirmDelete", { code: spaced(code) }))) return;
   const e = engines.get(code);
   if (e && e !== "loading") e.stop();
   engines.delete(code);
   try {
     await update(ref(db), { [`games/${code}`]: null, [`hostGames/${user.uid}/${code}`]: null });
   } catch (err) {
-    toast(`Nu am putut șterge jocul: ${err.code || err.message}`);
+    toast(fail("deleteFailed", err));
   }
 }
 
@@ -538,33 +576,48 @@ function lobbyView() {
   root.innerHTML = `
     <div class="lobby-left">
       <div class="brand"><img src="img/logo.svg" alt=""><h1>${esc(GAME.title)}</h1></div>
-      <p class="lead">Intrați de pe telefon:</p>
+      <p class="lead">${t("joinFromPhone")}</p>
       <div class="qr">${qrSvg(joinUrl(game.code))}</div>
       <p class="url">${esc(siteLabel())}</p>
-      <p class="lead">codul jocului</p>
+      <p class="lead">${t("gameCode")}</p>
       <p class="gpin">${spaced(game.code)}</p>
     </div>
     <div class="lobby-right">
-      <p class="modetag">${esc(MODES[game.mode])} · ${plural(total(), "întrebare", "întrebări")}</p>
+      <div class="lobby-top">
+        <p class="modetag">${esc(modeName(game.mode))} · ${t("questionsN", { n: total() })}</p>
+        <div class="plang-lobby"><span>${t("playersLang")}:</span>${langSwitch(langOf(game.session.lang), "glang", t("playersLang"))}</div>
+      </div>
       <h2 id="count"></h2>
       <ul class="names" id="names"></ul>
       <div class="actions">
-        <button class="btn ghost" id="back">← Jocurile mele</button>
-        <button class="btn big" id="go">Pornește jocul ▶</button><span class="key">Spațiu</span>
+        <button class="btn ghost" id="back">${t("back")}</button>
+        <button class="btn big" id="go">${t("start")}</button><span class="key">${t("spaceKey")}</span>
       </div>
     </div>`;
   root.querySelector("#go").onclick = startGame;
   root.querySelector("#back").onclick = setupView;
+  root.querySelectorAll("[data-glang]").forEach((b) => { b.onclick = () => setGameLang(b.dataset.glang); });
   renderNames();
+}
+
+// Limba jucătorilor se poate schimba din lobby: telefoanele trec pe loc pe noua limbă.
+async function setGameLang(value) {
+  const lang = langOf(value);
+  markLang("glang", lang);
+  try {
+    await update(ref(db), { [gpath("session/lang")]: lang, [`hostGames/${user.uid}/${game.code}/lang`]: lang });
+  } catch (err) {
+    toast(fail("langFailed", err));
+  }
 }
 
 function renderNames() {
   const names = document.getElementById("names");
   if (!names) return;
   const list = ranking(game.players).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
-  document.getElementById("count").textContent = list.length ? plural(list.length, "jucător", "jucători") : "Așteptăm jucătorii…";
+  document.getElementById("count").textContent = list.length ? t("playersN", { n: list.length }) : t("waitingPlayers");
   names.innerHTML = list.map((p) => `
-    <li style="--c:${colorFor(p.uid)}">${esc(p.name)}<button class="kick" data-uid="${esc(p.uid)}" title="Scoate jucătorul">×</button></li>`).join("");
+    <li style="--c:${colorFor(p.uid)}">${esc(p.name)}<button class="kick" data-uid="${esc(p.uid)}" title="${esc(t("kick"))}">×</button></li>`).join("");
   names.querySelectorAll(".kick").forEach((b) => {
     b.onclick = () => update(ref(db, gpath("players")), { [b.dataset.uid]: null }).catch((err) => toast(err.message));
   });
@@ -589,7 +642,7 @@ async function startSelf() {
     });
   } catch (err) {
     phase = "lobby";
-    toast(`Nu am putut porni jocul: ${err.code || err.message}`);
+    toast(fail("startFailed", err));
     return;
   }
   boardView();
@@ -601,20 +654,20 @@ function boardView() {
   root.className = "screen board live";
   root.innerHTML = `
     <header class="qtop">
-      <span class="qnum">${esc(MODES.self)} · ${plural(total(), "întrebare", "întrebări")}</span>
+      <span class="qnum">${esc(modeName("self"))} · ${t("questionsN", { n: total() })}</span>
       <span class="answers" id="done"></span>
-      <span class="join-mini"><span>Se mai poate intra cu codul <b>${spaced(game.code)}</b></span><span class="qr mini">${qrSvg(joinUrl(game.code))}</span></span>
+      <span class="join-mini"><span>${t("lateJoin", { code: spaced(game.code) })}</span><span class="qr mini">${qrSvg(joinUrl(game.code))}</span></span>
     </header>
-    <h1 class="board-title">Clasament live</h1>
+    <h1 class="board-title">${t("liveBoard")}</h1>
     <ol class="board-list" id="live"></ol>
     <p class="muted center" id="more"></p>
     <footer class="actions">
-      <button class="btn ghost" id="back">← Jocurile mele</button>
-      <button class="btn ghost" id="end">Încheie jocul</button>
+      <button class="btn ghost" id="back">${t("back")}</button>
+      <button class="btn ghost" id="end">${t("endGame")}</button>
     </footer>`;
   root.querySelector("#back").onclick = setupView;
   root.querySelector("#end").onclick = () => {
-    if (confirm("Închei jocul pentru toți? Cine n-a terminat rămâne cu punctele de până acum.")) endSelf();
+    if (confirm(t("confirmEnd"))) endSelf();
   };
   renderBoard();
 }
@@ -625,13 +678,15 @@ function renderBoard() {
   const list = ranking(game.players);
   const n = total();
   const step = (p) => Math.min(p.progress || 0, n);
+  const before = (p) => (Array.isArray(p.tries) ? p.tries : Object.values(p.tries || {})).join(", ");
   const finished = list.filter((p) => step(p) >= n).length;
-  document.getElementById("done").innerHTML = list.length ? `<b>${finished}</b> / ${list.length} au terminat` : "Așteptăm jucătorii…";
+  document.getElementById("done").innerHTML = list.length ? t("finishedOf", { done: finished, n: list.length }) : t("waitingPlayers");
   el.innerHTML = list.slice(0, 8).map((p, k) => `
-    <li><span class="pos">${k + 1}</span><span class="name">${esc(p.name)}</span>
+    <li><span class="pos">${k + 1}</span>
+      <span class="name">${esc(p.name)}${(p.attempt || 1) > 1 ? `<small class="tries">${esc(t("attemptInfo", { n: p.attempt, before: before(p) }))}</small>` : ""}</span>
       <span class="prog"><i style="width:${Math.round((100 * step(p)) / n)}%"></i></span>
       <span class="qn">${step(p)}/${n}</span><span class="score">${p.score}</span></li>`).join("");
-  document.getElementById("more").textContent = list.length > 8 ? `…și încă ${plural(list.length - 8, "jucător", "jucători")}` : "";
+  document.getElementById("more").textContent = list.length > 8 ? t("andMore", { n: list.length - 8 }) : "";
 }
 
 async function endSelf() {
@@ -642,7 +697,7 @@ async function endSelf() {
       [`hostGames/${user.uid}/${game.code}/status`]: "final",
     });
   } catch (err) {
-    toast(`Nu am putut încheia jocul: ${err.code || err.message}`);
+    toast(fail("endFailed", err));
   }
 }
 
@@ -658,14 +713,14 @@ function questionView(q, i) {
   root.className = `screen question${q.image ? "" : " noimg"}`;
   root.innerHTML = `
     <header class="qtop">
-      <span class="qnum">Întrebarea ${i + 1} / ${total()}</span>
+      <span class="qnum">${t("hostQuestionOf", { i: i + 1, n: total() })}</span>
       <span class="answers" id="answers"></span>
       <span class="timer" id="secs">${q.time}</span>
     </header>
     <h1 class="qtitle">${esc(q.text)}</h1>
     <div class="qmedia">${q.image ? `<img src="${esc(q.image)}" alt="" onerror="this.remove()">` : ""}</div>
     <div class="tiles n${q.letters.length}">${tilesHtml(q)}</div>
-    <footer class="hint" id="hint">Spațiu = oprește timpul</footer>`;
+    <footer class="hint" id="hint">${t("spaceStop")}</footer>`;
   updateAnswerCount();
 }
 
@@ -674,7 +729,7 @@ function updateAnswerCount() {
   if (!el || phase !== "question") return;
   const n = ranking(game.players).length;
   const got = Object.keys(live).length;
-  el.innerHTML = `<b>${got}</b> / ${n} au răspuns`;
+  el.innerHTML = t("answeredOf", { got, n });
   if (n > 0 && got >= n && !ending) {
     const g = game;
     const at = g.qIndex;
@@ -710,7 +765,7 @@ async function startQuestion(i) {
   try {
     await update(ref(db), changes);
   } catch (err) {
-    toast(`Nu am putut porni întrebarea: ${err.code || err.message}`);
+    toast(fail("qStartFailed", err));
     return;
   }
   watchQuestion(q, key);
@@ -739,7 +794,7 @@ async function endQuestion() {
   const key = String(i);
   const q = game.quiz.questions[i];
   const hint = document.getElementById("hint");
-  if (hint) hint.textContent = "Se calculează punctele…";
+  if (hint) hint.textContent = t("scoring");
   try {
     // „locked” oprește imediat, prin reguli, orice răspuns întârziat
     await update(ref(db, gpath("session")), { status: "locked" });
@@ -771,7 +826,7 @@ async function endQuestion() {
   } catch (err) {
     ending = false;
     phase = "question";
-    toast(`Nu am putut încheia întrebarea: ${err.code || err.message}. Apasă din nou Spațiu.`);
+    toast(fail("qEndFailed", err));
   }
 }
 
@@ -780,14 +835,14 @@ function revealView(q, i, counts) {
   phase = "reveal";
   root.classList.add("reveal");
   const answered = Object.values(counts).reduce((a, b) => a + b, 0);
-  root.querySelectorAll(".tile").forEach((t) => {
-    const l = t.dataset.l;
-    t.classList.add(l === q.correct ? "right" : "dim");
-    t.querySelector(".count").textContent = counts[l] ?? 0;
+  root.querySelectorAll(".tile").forEach((tile) => {
+    const l = tile.dataset.l;
+    tile.classList.add(l === q.correct ? "right" : "dim");
+    tile.querySelector(".count").textContent = counts[l] ?? 0;
   });
-  document.getElementById("answers").innerHTML = `<b>${counts[q.correct] ?? 0}</b> / ${answered} corecte`;
+  document.getElementById("answers").innerHTML = t("correctOf", { ok: counts[q.correct] ?? 0, n: answered });
   document.getElementById("secs").textContent = "✓";
-  document.getElementById("hint").textContent = "Spațiu = clasamentul";
+  document.getElementById("hint").textContent = t("spaceBoard");
 }
 
 async function leaderboardView() {
@@ -802,13 +857,13 @@ function renderLeaderboard() {
   const last = game.qIndex + 1 >= total();
   root.className = "screen board";
   root.innerHTML = `
-    <h1 class="board-title">Clasament <span class="muted">după ${plural(game.qIndex + 1, "întrebare", "întrebări")}</span></h1>
+    <h1 class="board-title">${t("leaderboard")} <span class="muted">${t("afterN", { n: game.qIndex + 1 })}</span></h1>
     <ol class="board-list">${list.slice(0, 5).map((p, k) => `
       <li style="animation-delay:${k * 80}ms"><span class="pos">${k + 1}</span><span class="name">${esc(p.name)}</span>
       <span class="gain">${p.last && p.last.key === key && p.last.pts ? `+${p.last.pts}` : ""}</span><span class="score">${p.score}</span></li>`).join("")}
     </ol>
-    ${list.length > 5 ? `<p class="muted center">…și încă ${plural(list.length - 5, "jucător", "jucători")}</p>` : ""}
-    <footer class="hint">${last ? "Spațiu = rezultatele finale" : "Spațiu = următoarea întrebare"}</footer>`;
+    ${list.length > 5 ? `<p class="muted center">${t("andMore", { n: list.length - 5 })}</p>` : ""}
+    <footer class="hint">${last ? t("spaceFinal") : t("spaceNext")}</footer>`;
 }
 
 function next() {
@@ -862,16 +917,16 @@ function finalView() {
 function renderFinal() {
   const list = ranking(game.players);
   const step = (p, k) => p ? `
-    <div class="step p${k}"><div class="who">${esc(p.name)}</div><div class="sc">${plural(p.score, "punct", "puncte")}</div>
+    <div class="step p${k}"><div class="who">${esc(p.name)}</div><div class="sc">${t("pointsN", { n: p.score })}</div>
     <div class="bar">${k}</div></div>` : `<div class="step p${k} empty"></div>`;
   root.className = "screen final";
   root.innerHTML = `
-    <h1 class="board-title">Felicitări!</h1>
+    <h1 class="board-title">${t("congrats")}</h1>
     <div class="podium">${step(list[1], 2)}${step(list[0], 1)}${step(list[2], 3)}</div>
     ${list.length > 3 ? `<ol class="rest" start="4">${list.slice(3, 10).map((p) => `<li><span>${esc(p.name)}</span><b>${p.score}</b></li>`).join("")}</ol>` : ""}
     <div class="actions center">
-      <button class="btn" id="export">Descarcă rezultatele (.xlsx)</button>
-      <button class="btn ghost" id="back">← Jocurile mele</button>
+      <button class="btn" id="export">${t("download")}</button>
+      <button class="btn ghost" id="back">${t("back")}</button>
     </div>`;
   root.querySelector("#export").onclick = () => exportGame(game.code);
   root.querySelector("#back").onclick = setupView;
@@ -908,7 +963,7 @@ function init() {
     ({ auth, db } = connect());
   } catch (err) {
     root.className = "setup";
-    root.innerHTML = `<section class="card"><h2>Mai e un pas</h2><p>${esc(err.message)}</p></section>`;
+    root.innerHTML = `<section class="card"><h2>${t("oneMoreStep")}</h2><p>${esc(err.message)}</p></section>`;
     return;
   }
   setupView();
