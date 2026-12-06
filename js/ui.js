@@ -17,3 +17,14 @@ export function spaced(code) {
   const c = String(code || "");
   return `${c.slice(0, 3)} ${c.slice(3)}`;
 }
+
+// Pozele se descarcă dinainte, ca întrebarea să apară deodată cu poza ei.
+const preloaded = new Map();
+export function preload(...urls) {
+  for (const url of urls) {
+    if (!url || preloaded.has(url)) continue;
+    const img = new Image();
+    img.src = url;
+    preloaded.set(url, img);
+  }
+}
