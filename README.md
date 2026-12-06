@@ -78,28 +78,33 @@ Proiectul este `kahootgame-e3e34`. Configurația lui e deja în [`js/config.js`]
 
 ## 2. Întrebările
 
-Primul rând al foii conține exact aceste coloane:
+Întrebările prezentării sunt în foaia Google **„InForma Quiz – întrebări”** din folderul Drive `game`. Același conținut e și în `private/intrebari.xlsx`. Fila „Cum se completează” din foaie explică pe scurt fiecare coloană.
 
-| question | A | B | C | D | correct | time | image |
+Primul rând al foii conține titlurile coloanelor:
+
+| Întrebare | Varianta A | Varianta B | Varianta C | Varianta D | Răspuns corect (A, B, C sau D) | Timp (secunde) | Imagine (link Google Drive, opțional) |
 |---|---|---|---|---|---|---|---|
-| Ce protocol folosește Firebase? | HTTP | FTP | WebSockets | SMTP | C | 20 | img/q1.svg |
+| Ce protocol folosește Firebase? | HTTP | FTP | WebSockets | SMTP | C | 20 | https://drive.google.com/file/d/…/view?usp=sharing |
 
-- **Variante:** `A`–`D`. Sunt necesare cel puțin 2 (de exemplu, pentru Adevărat/Fals).
-- **`correct`:** litera variantei corecte.
-- **`time`:** între 5 și 240 de secunde. Dacă e gol, se folosesc 20.
-- **`image`:** opțională. În modul „în ritmul fiecăruia” apare și pe telefon. Poate fi:
-  - o cale din site (de exemplu `img/q1.svg`);
-  - o adresă publică a unei imagini;
-  - un link Google Drive spre o imagine partajată „Oricine are linkul”.
-- **Nume de coloane în română:** sunt acceptate și `întrebare`, `corect`, `timp`, `imagine`.
-- **Previzualizare:** după încărcare, host-ul arată un tabel cu întrebările și răspunsurile corecte. Verifică-l înainte de joc. Rândurile greșite sunt semnalate cu motivul.
+- **Variante:** sunt necesare cel puțin A și B (de exemplu, pentru Adevărat/Fals). C și D pot rămâne goale.
+- **Răspuns corect:** litera variantei corecte. În foaie, celula are o listă cu A, B, C, D.
+- **Timp:** între 5 și 240 de secunde. Dacă e gol, se folosesc 20.
+- **Imagine:** opțională. Apare pe proiector, iar în modul „în ritmul fiecăruia” și pe telefon.
+  - Din Google Drive: urcă poza (PNG sau JPG) în folderul `game/imagini`, apoi pe poză **Partajează → Copiază linkul** și lipește linkul în coloană.
+  - Poza trebuie să fie partajată „Oricine are linkul”. Folderul `game` e deja partajat așa, deci pozele urcate acolo se văd în joc.
+  - Pagina afișează poza de la adresa ei publică de pe `lh3.googleusercontent.com`. Adresa asta merge și în rețelele care blochează `drive.google.com`.
+  - Merge și o cale din site (de exemplu `img/q1.svg`) sau adresa publică a oricărei imagini de pe internet.
+  - Ca să schimbi o poză, urci alta în Drive și îi pui linkul în foaie. Jocurile create după aceea o folosesc, fără nicio modificare pe site.
+- **Titlurile coloanelor:** se recunosc și fără diacritice și fără ce e în paranteze (de exemplu `Raspuns corect`, `Timp`, `Imagine`). Merg și numele vechi: `question`, `A`–`D`, `correct`, `time`, `image`.
+- **Previzualizare:** după încărcare, host-ul arată un tabel cu întrebările, răspunsurile corecte și pozele. Verifică-l înainte de joc. Rândurile greșite sunt semnalate cu motivul.
 
 Ai trei feluri de a încărca întrebările în `host.html`:
 
-1. **Fișier `.xlsx` sau `.csv` de pe laptop.** Merge și dacă rețeaua blochează `docs.google.com`. Întrebările prezentării sunt în `private/intrebari.xlsx`. Acest fișier nu ajunge pe GitHub.
-2. **Linkul obișnuit al foii Google Sheets.** Foaia trebuie partajată „Oricine are linkul · Vizualizator”.
+1. **Linkul obișnuit al foii Google Sheets.** Foaia trebuie partajată „Oricine are linkul”.
+   - Se citește prima filă a foii. Dacă linkul are `#gid=…`, se citește fila respectivă.
    - Pagina citește întâi exportul CSV. Dacă browserul îl blochează, încearcă varianta `gviz`.
    - În varianta `gviz`, Google ghicește tipul fiecărei coloane. Celulele cu numere dintr-o coloană cu text pot ieși goale, așa că verifică tabelul.
+2. **Fișier `.xlsx` sau `.csv` de pe laptop.** Merge și dacă rețeaua blochează `docs.google.com`: în foaie, **Fișier → Descarcă → Microsoft Excel (.xlsx)**, apoi alege fișierul descărcat. Fișierul `private/intrebari.xlsx` nu ajunge pe GitHub.
 3. **Linkul din „Fișier → Partajare → Publicați pe web”.** Merge atât linkul paginii, cât și cel de CSV.
 
 Oricine are linkul foii poate vedea răspunsurile corecte, deci nu-l da jucătorilor.
