@@ -122,43 +122,52 @@ body.player {
 .countdown { font-size: 96px; font-weight: 900; color: var(--gold); line-height: 1.1; animation: pop .3s ease-out; }
 .result.none .big-icon { background: var(--line); }
 
-/* pe laptop sau tabletă, pagina jucătorului se lărgește: text mai mare, variantele pe două coloane, ca pe proiector */
+/* Pe laptop sau tabletă, pagina jucătorului devine un „spațiu de joc”: un panou care umple ecranul, cu o margine fixă,
+   iar textul și butoanele cresc odată cu ecranul (în vh), ca pe proiector. Pe telefon nu se schimbă nimic. */
 @media (min-width: 760px) and (min-height: 520px) {
-  .player #app { max-width: 1040px; padding: 26px 40px 30px; gap: 18px; }
-  .player .brand:not(.small) { margin: 6vh 0 3vh; }
-  .player .brand:not(.small) img { width: 120px; height: 120px; }
-  .player .brand:not(.small) h1 { font-size: 34px; }
-  .player .brand.small { font-size: 16px; }
-  .player .brand.small img { width: 34px; height: 34px; }
-  .player .join { width: min(520px, 100%); margin: 0 auto; padding: 28px; }
-  .join label { font-size: 22px; }
-  .player .join input { font-size: 20px; padding: 15px 18px; }
-  .player .join .pin { font-size: 36px; }
-  .player #app > .hint, .player .card p:not(.pts) { font-size: 18px; }
-  .qhead { font-size: 20px; }
-  .secs { font-size: 32px; }
-  .tbar { height: 10px; border-radius: 5px; }
-  .qtext { font-size: clamp(24px, 3.6vh, 36px); text-align: center; margin: 4px 0; }
-  .qimg { max-height: 30vh; }
-  .opts { gap: 16px; }
+  body.player { --edge: 32px; background: radial-gradient(ellipse at 50% -20%, #2C2452 0, transparent 60%), var(--bg); }
+  .player #app {
+    max-width: none; margin: var(--edge); min-height: calc(100dvh - 2 * var(--edge)); padding: 3.2vh 3vw; gap: 2vh;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 2vh 6vh rgba(0, 0, 0, .35);
+  }
+  .player .card.grow { background: transparent; border: 0; padding: 0; }
+  .player .fill { min-height: 0; flex: 1; }
+  .player .brand:not(.small) { margin: 5vh 0 2vh; gap: 2vh; }
+  .player .brand:not(.small) img { width: 15vh; height: 15vh; }
+  .player .brand:not(.small) h1 { font-size: 5vh; }
+  .player .brand.small { font-size: 2.4vh; gap: 1.2vh; }
+  .player .brand.small img { width: 4.4vh; height: 4.4vh; }
+  .player .join { width: min(620px, 100%); margin: 0 auto; padding: 4vh 3vw; background: var(--panel2); }
+  .join label { font-size: 3.2vh; margin-bottom: 1.6vh; }
+  .player .join input { font-size: 3vh; padding: 1.8vh 2.2vh; border-radius: 1.8vh; }
+  .player .join .pin { font-size: 5.4vh; letter-spacing: 1.2vh; }
+  .player .join .btn.big { font-size: 3vh; padding: 2vh; margin-top: 2.2vh; border-radius: 1.8vh; }
+  .player #app > .hint, .player .card p:not(.pts) { font-size: 2.6vh; }
+  .qhead { font-size: 3vh; }
+  .secs { font-size: 4.6vh; }
+  .tbar { height: 1.2vh; border-radius: .6vh; }
+  .qtext { font-size: 4.6vh; text-align: center; margin: .6vh 0; }
+  .qimg { max-height: 30vh; border-radius: 2vh; }
+  .opts { gap: 2vh; }
   .opts.n2 { grid-template-columns: 1fr 1fr; }
   .opt {
-    min-height: 13vh; flex-direction: row; justify-content: flex-start; gap: 18px; padding: 18px 28px;
-    font-size: clamp(20px, 3vh, 28px); text-align: left; border-radius: 20px;
+    min-height: 13vh; flex-direction: row; justify-content: flex-start; gap: 2.6vh; padding: 2vh 3.4vh;
+    font-size: 3.6vh; text-align: left; border-radius: 2.2vh; box-shadow: 0 .9vh 0 rgba(0, 0, 0, .28);
   }
-  .opt .shape { font-size: 40px; }
-  .opts.withimg .opt { min-height: 11vh; }
-  .grow { gap: 8px; }
-  .grow h2 { font-size: 36px; }
-  .avatar { width: 112px; height: 112px; font-size: 54px; }
-  .badge { width: 124px; height: 124px; font-size: 60px; border-radius: 28px; }
-  .result .big-icon { width: 140px; height: 140px; font-size: 76px; }
-  .pts { font-size: 34px; }
-  .stats { gap: 56px; }
-  .stats b { font-size: 42px; }
-  .stats span { font-size: 16px; }
-  .final .medal { font-size: 110px; }
-  .countdown { font-size: 150px; }
+  .opt .shape { font-size: 5.4vh; }
+  .opts.withimg .opt { min-height: 10vh; }
+  .grow { gap: 1vh; }
+  .grow h2 { font-size: 5.6vh; margin: 2vh 0 .6vh; }
+  .avatar { width: 16vh; height: 16vh; font-size: 8vh; }
+  .badge { width: 17vh; height: 17vh; font-size: 8.5vh; border-radius: 3.6vh; }
+  .result .big-icon { width: 19vh; height: 19vh; font-size: 10.5vh; }
+  .pts { font-size: 5.2vh; margin: 1vh 0; }
+  .stats { gap: 9vh; margin-top: 2.6vh; }
+  .stats b { font-size: 6.4vh; }
+  .stats span { font-size: 2.4vh; }
+  .final .medal { font-size: 16vh; }
+  .countdown { font-size: 24vh; }
+  .player .spinner { width: 6.5vh; height: 6.5vh; border-width: .8vh; }
 }
 
 /* ---------------------------------------------------------------- host: pregătirea */
