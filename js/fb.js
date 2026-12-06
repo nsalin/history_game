@@ -3,6 +3,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { getAuth, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { getDatabase, connectDatabaseEmulator, ref, onValue } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { firebaseConfig } from "./config.js";
+import { t } from "./i18n.js";
 
 export const EMU = new URLSearchParams(location.search).has("emu");
 
@@ -26,7 +27,7 @@ export function serverNow() {
 
 export function connect() {
   if (!isConfigured()) {
-    throw new Error("Firebase nu este configurat încă: completează js/config.js (pașii sunt în README.md).");
+    throw new Error(t("notConfigured"));
   }
   const app = initializeApp(EMU ? EMU_CONFIG : firebaseConfig);
   const auth = getAuth(app);
