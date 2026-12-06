@@ -6,7 +6,7 @@ import { connect, serverNow } from "./fb.js";
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { ref, onValue, update, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { GAME } from "./config.js";
-import { esc, spaced, SHAPES } from "./ui.js";
+import { esc, spaced, preload, SHAPES } from "./ui.js";
 import { t, setLang, getLang } from "./i18n.js";
 import { ranking } from "./scoring.js";
 
@@ -329,6 +329,7 @@ function renderSelf() {
   }
   const attempt = tn.attempt || 1;
   const now = serverNow();
+  preload(tn.image); // întrebarea următoare sosește cu 2-3 secunde înainte, cât e afișat rezultatul sau numărătoarea
   if (now < tn.showAt) {
     later(tn.showAt - now);
     return tn.prev ? renderFeedback(tn) : renderGetReady(tn);
@@ -361,7 +362,7 @@ function renderSelfQuestion(tn) {
     <div class="qhead"><span>${t("questionOf", { i: tn.index + 1, n: session.total })}</span><span class="secs" id="secs"></span></div>
     <div class="tbar"><i id="tbar"></i></div>
     <p class="qtext">${esc(tn.text)}</p>
-    ${tn.image ? `<img class="qimg" src="${esc(tn.image)}" alt="" onerror="this.remove()">` : ""}
+    ${tn.image ? `<div class="qbox"><img src="${esc(tn.image)}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
     ${optionsHtml(tn, tn.image ? " withimg" : "")}
     <p class="hint" id="qmsg"></p>`, () => {
     countdown(tn.startedAt, tn.time, () => pass(tn));
@@ -442,7 +443,7 @@ function renderDone(tn) {
       <h2>${t("done")}</h2>
       <p class="pts">${t("pointsN", { n: me.score || 0 })}</p>
       <p>${t("correctOfTotal", { c: me.correct || 0, n: session.total })}</p>
-      <p class="muted">${t("placeSoFar", { pos: pos || "–", n: list.length })}${left ? ` ${t("othersPlaying", { n: left })}` : ""}</p>
+      <p class="muted">${t("placeSoFar", { pos: pos || "–", n: list.length })} ${left ? t("othersPlaying", { n: left }) : t("podiumSoon")}</p>
       ${attempt > 1 ? `<p class="muted">${t("attemptLine", { n: attempt, before: before.join(", ") })}</p>` : ""}
       <button class="btn big again" id="again">${t("playAgain")} ↻</button>
       <p class="hint" id="again-msg"></p>
