@@ -94,10 +94,12 @@ body.player {
 .tbar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .tbar i { display: block; height: 100%; width: 100%; background: var(--gold); transition: width .2s linear; }
 .qtext { font-size: 19px; font-weight: 700; line-height: 1.3; margin: 2px 0; }
-.opts { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: stretch; }
+.opts {
+  flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(96px, 26vh); gap: 12px; align-content: center;
+}
 .opts.n2 { grid-template-columns: 1fr; }
 .opt {
-  color: #fff; border-radius: 18px; min-height: 118px; padding: 14px 10px; display: flex; flex-direction: column;
+  color: #fff; border-radius: 18px; min-height: 0; padding: 14px 10px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 800; line-height: 1.2;
   box-shadow: 0 6px 0 rgba(0, 0, 0, .28); transition: transform .08s, opacity .25s, box-shadow .08s;
 }
@@ -117,8 +119,10 @@ body.player {
 .stats span { color: var(--muted); font-size: 14px; }
 .final .medal { font-size: 84px; animation: pop .4s ease-out; }
 .pin { text-align: center; font-size: 30px; letter-spacing: 6px; font-weight: 800; }
-.qimg { display: block; max-width: 100%; max-height: 24vh; margin: 0 auto; border-radius: 14px; object-fit: contain; }
-.opts.withimg .opt { min-height: 84px; }
+/* Locul pozei e rezervat dinainte: butoanele nu mai sar când sosește poza. */
+.qbox { position: relative; flex: none; height: 24vh; }
+.qbox img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 14px; }
+.opts.withimg { grid-auto-rows: minmax(84px, 20vh); }
 .countdown { font-size: 96px; font-weight: 900; color: var(--gold); line-height: 1.1; animation: pop .3s ease-out; }
 .result.none .big-icon { background: var(--line); }
 .final .again { margin-top: 18px; }
@@ -126,7 +130,7 @@ body.player {
 /* Pe laptop sau tabletă, pagina jucătorului devine un „spațiu de joc”: un panou care umple ecranul, cu o margine fixă,
    iar textul și butoanele cresc odată cu ecranul (în vh), ca pe proiector. Pe telefon nu se schimbă nimic. */
 @media (min-width: 760px) and (min-height: 520px) {
-  body.player { --edge: 32px; background: radial-gradient(ellipse at 50% -20%, #2C2452 0, transparent 60%), var(--bg); }
+  body.player { --edge: 32px; display: flow-root; background: radial-gradient(ellipse at 50% -20%, #2C2452 0, transparent 60%), var(--bg); }
   .player #app {
     max-width: none; margin: var(--edge); min-height: calc(100dvh - 2 * var(--edge)); padding: 3.2vh 3vw; gap: 2vh;
     background: var(--panel); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 2vh 6vh rgba(0, 0, 0, .35);
@@ -148,15 +152,17 @@ body.player {
   .secs { font-size: 4.6vh; }
   .tbar { height: 1.2vh; border-radius: .6vh; }
   .qtext { font-size: 4.6vh; text-align: center; margin: .6vh 0; }
-  .qimg { max-height: 30vh; border-radius: 2vh; }
-  .opts { gap: 2vh; }
+  /* poza ia tot spațiul rămas, butoanele au o înălțime fixă (nu se mai întind pe tot ecranul) */
+  .qbox { flex: 1 1 0; height: auto; min-height: 20vh; }
+  .qbox img { border-radius: 2vh; }
+  .opts { gap: 2vh; grid-auto-rows: minmax(13vh, 21vh); }
+  .opts.withimg { flex: none; grid-auto-rows: minmax(12vh, auto); }
   .opts.n2 { grid-template-columns: 1fr 1fr; }
   .opt {
-    min-height: 13vh; flex-direction: row; justify-content: flex-start; gap: 2.6vh; padding: 2vh 3.4vh;
+    min-height: 0; flex-direction: row; justify-content: flex-start; gap: 2.6vh; padding: 2vh 3.4vh;
     font-size: 3.6vh; text-align: left; border-radius: 2.2vh; box-shadow: 0 .9vh 0 rgba(0, 0, 0, .28);
   }
   .opt .shape { font-size: 5.4vh; }
-  .opts.withimg .opt { min-height: 10vh; }
   .grow { gap: 1vh; }
   .grow h2 { font-size: 5.6vh; margin: 2vh 0 .6vh; }
   .avatar { width: 16vh; height: 16vh; font-size: 8vh; }
@@ -252,9 +258,9 @@ body.host { overflow: hidden; height: 100vh; }
 }
 .qtitle { margin: 0; text-align: center; font-size: 5vh; }
 .noimg .qtitle { font-size: 6.4vh; margin: auto 0; }
-.qmedia { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.qmedia { flex: 1; min-height: 0; position: relative; }
 .noimg .qmedia { display: none; }
-.qmedia img { max-width: 100%; max-height: 100%; border-radius: 2vh; }
+.qmedia img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 2vh; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6vh; }
 .tile {
   color: #fff; border-radius: 1.8vh; min-height: 11vh; padding: 1.8vh 2.6vh; display: flex; align-items: center; gap: 2vh;
@@ -291,7 +297,9 @@ body.host { overflow: hidden; height: 100vh; }
 .join-mini { margin-left: auto; display: flex; align-items: center; gap: 1.6vh; color: var(--muted); font-size: 2.4vh; }
 .join-mini b { color: var(--gold); font-size: 3.4vh; letter-spacing: .3vh; white-space: nowrap; }
 .qr.mini { width: 11vh; padding: .6vh; border-radius: 1vh; }
-.board.live footer.actions { margin-top: auto; }
+.bhint { margin: 0; text-align: center; color: var(--muted); font-size: 2.3vh; font-weight: 700; }
+.bhint.go { color: var(--gold); font-size: 3vh; }
+.board.live .bhint { margin-top: auto; }
 
 .podium { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2vw; min-height: 0; }
 .step { width: 22vw; text-align: center; animation: rise .6s both; }
