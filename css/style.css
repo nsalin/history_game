@@ -122,6 +122,45 @@ body.player {
 .countdown { font-size: 96px; font-weight: 900; color: var(--gold); line-height: 1.1; animation: pop .3s ease-out; }
 .result.none .big-icon { background: var(--line); }
 
+/* pe laptop sau tabletă, pagina jucătorului se lărgește: text mai mare, variantele pe două coloane, ca pe proiector */
+@media (min-width: 760px) and (min-height: 520px) {
+  .player #app { max-width: 1040px; padding: 26px 40px 30px; gap: 18px; }
+  .player .brand:not(.small) { margin: 6vh 0 3vh; }
+  .player .brand:not(.small) img { width: 120px; height: 120px; }
+  .player .brand:not(.small) h1 { font-size: 34px; }
+  .player .brand.small { font-size: 16px; }
+  .player .brand.small img { width: 34px; height: 34px; }
+  .player .join { width: min(520px, 100%); margin: 0 auto; padding: 28px; }
+  .join label { font-size: 22px; }
+  .player .join input { font-size: 20px; padding: 15px 18px; }
+  .player .join .pin { font-size: 36px; }
+  .player #app > .hint, .player .card p:not(.pts) { font-size: 18px; }
+  .qhead { font-size: 20px; }
+  .secs { font-size: 32px; }
+  .tbar { height: 10px; border-radius: 5px; }
+  .qtext { font-size: clamp(24px, 3.6vh, 36px); text-align: center; margin: 4px 0; }
+  .qimg { max-height: 30vh; }
+  .opts { gap: 16px; }
+  .opts.n2 { grid-template-columns: 1fr 1fr; }
+  .opt {
+    min-height: 13vh; flex-direction: row; justify-content: flex-start; gap: 18px; padding: 18px 28px;
+    font-size: clamp(20px, 3vh, 28px); text-align: left; border-radius: 20px;
+  }
+  .opt .shape { font-size: 40px; }
+  .opts.withimg .opt { min-height: 11vh; }
+  .grow { gap: 8px; }
+  .grow h2 { font-size: 36px; }
+  .avatar { width: 112px; height: 112px; font-size: 54px; }
+  .badge { width: 124px; height: 124px; font-size: 60px; border-radius: 28px; }
+  .result .big-icon { width: 140px; height: 140px; font-size: 76px; }
+  .pts { font-size: 34px; }
+  .stats { gap: 56px; }
+  .stats b { font-size: 42px; }
+  .stats span { font-size: 16px; }
+  .final .medal { font-size: 110px; }
+  .countdown { font-size: 150px; }
+}
+
 /* ---------------------------------------------------------------- host: pregătirea */
 body.host { overflow: hidden; height: 100vh; }
 #app.setup { max-width: 1040px; margin: 0 auto; padding: 26px 24px 60px; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
@@ -129,7 +168,7 @@ body.host { overflow: hidden; height: 100vh; }
 .top img { width: 54px; height: 54px; }
 .top h1 { margin: 0; font-size: 30px; }
 .tag { margin-left: auto; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
-.card h2 { margin: 0 0 12px; font-size: 21px; display: flex; align-items: center; gap: 10px; }
+.setup .card h2 { margin: 0 0 12px; font-size: 21px; display: flex; align-items: center; gap: 10px; }
 .num { width: 30px; height: 30px; border-radius: 50%; background: var(--gold); color: var(--ink); display: grid; place-items: center; font-size: 16px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .row input { flex: 1; min-width: 280px; }
