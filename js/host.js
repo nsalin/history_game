@@ -6,7 +6,7 @@ import { connect, serverNow, EMU } from "./fb.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { ref, onValue, get, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 import { GAME } from "./config.js";
-import { esc, spaced, SHAPES } from "./ui.js";
+import { esc, spaced, preload, SHAPES } from "./ui.js";
 import { t, setLang, getLang, locale, LANGS } from "./i18n.js";
 import { points, ranking } from "./scoring.js";
 import { rowsFromUrl, rowsFromFile, normalize } from "./questions.js";
@@ -433,7 +433,7 @@ async function ensureEngine(code, quiz) {
       engines.delete(code);
       return;
     }
-    engines.set(code, new SelfEngine(db, code, q, user.uid).start());
+    engines.set(code, new SelfEngine(db, code, q).start());
   } catch (err) {
     engines.delete(code);
     console.error(err);
@@ -496,6 +496,7 @@ async function openGame(code) {
   game = g;
   sessionStorage.setItem(OPEN_KEY, code);
   if (g.mode === "self" && data.session.status !== "final") await ensureEngine(code, data.quiz);
+  else if (data.session.status !== "final") preload(...Object.values(data.quiz.questions || {}).map((q) => q && q.image));
   if (game !== g) return;
   g.unsubs.push(onValue(ref(db, `games/${code}/session`), (s) => { if (game === g) onSession(s.val()); }));
   g.unsubs.push(onValue(ref(db, `games/${code}/players`), (s) => { if (game === g) onPlayers(s.val() || {}); }));
@@ -661,15 +662,22 @@ function boardView() {
     <h1 class="board-title">${t("liveBoard")}</h1>
     <ol class="board-list" id="live"></ol>
     <p class="muted center" id="more"></p>
+    <p class="bhint" id="bhint"></p>
     <footer class="actions">
       <button class="btn ghost" id="back">${t("back")}</button>
       <button class="btn ghost" id="end">${t("endGame")}</button>
     </footer>`;
   root.querySelector("#back").onclick = setupView;
   root.querySelector("#end").onclick = () => {
-    if (confirm(t("confirmEnd"))) endSelf();
+    if (allFinished() || confirm(t("confirmEnd"))) endSelf();
   };
   renderBoard();
+}
+
+// Toți jucătorii au ajuns la final (cine apasă „Joacă din nou” redevine „în joc” până termină iar).
+function allFinished() {
+  const list = ranking(game.players);
+  return list.length > 0 && list.every((p) => (p.progress || 0) >= total());
 }
 
 function renderBoard() {
@@ -680,7 +688,12 @@ function renderBoard() {
   const step = (p) => Math.min(p.progress || 0, n);
   const before = (p) => (Array.isArray(p.tries) ? p.tries : Object.values(p.tries || {})).join(", ");
   const finished = list.filter((p) => step(p) >= n).length;
+  const ready = allFinished();
   document.getElementById("done").innerHTML = list.length ? t("finishedOf", { done: finished, n: list.length }) : t("waitingPlayers");
+  const hint = document.getElementById("bhint");
+  hint.classList.toggle("go", ready);
+  hint.innerHTML = ready ? t("allDoneHint", { key: `<span class="key">${t("spaceKey")}</span>` }) : t("boardHint");
+  document.getElementById("end").className = ready ? "btn" : "btn ghost";
   el.innerHTML = list.slice(0, 8).map((p, k) => `
     <li><span class="pos">${k + 1}</span>
       <span class="name">${esc(p.name)}${(p.attempt || 1) > 1 ? `<small class="tries">${esc(t("attemptInfo", { n: p.attempt, before: before(p) }))}</small>` : ""}</span>
@@ -936,7 +949,9 @@ function renderFinal() {
 
 function primary() {
   if (phase === "lobby") startGame();
-  else if (phase === "question") endQuestion();
+  else if (phase === "board") {
+    if (allFinished()) endSelf();
+  } else if (phase === "question") endQuestion();
   else if (phase === "reveal") leaderboardView();
   else if (phase === "leaderboard") next();
 }
