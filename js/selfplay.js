@@ -67,12 +67,14 @@ export class SelfEngine {
     return n;
   }
 
-  turnFor(index, showAt, prev) {
-    if (index >= this.questions.length) return { done: true, index, showAt, prev };
+  // Ultima „întrebare” e ecranul de final: cheia ei, „again”, primește cererea „Joacă din nou”
+  // (jucătorul scrie answers/again/{uid}, la fel ca un „fără răspuns”, deci regulile nu se schimbă).
+  turnFor(index, showAt, prev, attempt) {
+    if (index >= this.questions.length) return { done: true, key: "again", index, showAt, prev, attempt };
     const q = this.questions[index];
     return {
       index, key: String(index), text: q.text, letters: q.letters, options: q.options, image: q.image || null, time: q.time,
-      showAt, startedAt: showAt, endsAt: showAt + q.time * 1000 + GAME.graceMs, prev,
+      showAt, startedAt: showAt, endsAt: showAt + q.time * 1000 + GAME.graceMs, prev, attempt,
     };
   }
 
@@ -97,18 +99,21 @@ export class SelfEngine {
     for (const [uid, p] of Object.entries(d.players || {})) {
       if (!p || !p.name) continue;
       active += 1;
+      const attempt = p.attempt || 1;
       const done = this.progress(uid);
       const turn = (d.turn || {})[uid];
+      const stale = !turn || (turn.attempt || 1) !== attempt;
       if (done < total) allDone = false;
       if (this.pending.has(uid)) continue;
       if (done >= total) {
-        if (!turn || !turn.done) this.deliver(uid, done, now + 500);
+        if (stale || !turn.done) this.deliver(uid, done, now + 500, attempt);
+        else if (d.answers && d.answers.again && d.answers.again[uid]) this.replay(uid, p, attempt);
         else lastShow = Math.max(lastShow, turn.showAt || 0);
         continue;
       }
-      if (!turn || turn.done || turn.index !== done) {
+      if (stale || turn.done || turn.index !== done) {
         // prima întrebare (și pentru cine intră după start) sau o reparație după o scriere întreruptă
-        this.deliver(uid, done, now + (!turn && done === 0 ? GAME.leadMs : 500));
+        this.deliver(uid, done, now + (!turn && done === 0 ? GAME.leadMs : 500), attempt);
         continue;
       }
       const a = d.answers && d.answers[turn.key] && d.answers[turn.key][uid];
@@ -129,10 +134,10 @@ export class SelfEngine {
     this.wakeAt(wake);
   }
 
-  deliver(uid, index, showAt) {
+  deliver(uid, index, showAt, attempt) {
     const r = index > 0 ? this.result(index - 1, uid) : null;
     const prev = r ? { key: String(index - 1), ok: Boolean(r.ok), pts: r.pts || 0, none: !r.c } : null;
-    this.write(uid, { [`turn/${uid}`]: this.turnFor(index, Math.round(showAt), prev) });
+    this.write(uid, { [`turn/${uid}`]: this.turnFor(index, Math.round(showAt), prev, attempt) });
   }
 
   resolve(uid, turn, a) {
@@ -149,14 +154,48 @@ export class SelfEngine {
       correct += r && r.ok ? 1 : 0;
     }
     const next = turn.index + 1;
+    const prev = { key: turn.key, ok, pts, none: !answered };
     const changes = {
       [`results/${turn.key}/${uid}`]: { c: answered ? a.c : "", ok, pts, ms },
       [`players/${uid}/score`]: score,
       [`players/${uid}/correct`]: correct,
       [`players/${uid}/progress`]: next,
-      [`turn/${uid}`]: this.turnFor(next, Math.round(serverNow() + GAME.feedbackMs), { key: turn.key, ok, pts, none: !answered }),
+      [`turn/${uid}`]: this.turnFor(next, Math.round(serverNow() + GAME.feedbackMs), prev, turn.attempt || 1),
     };
     if (next >= this.questions.length) changes[`players/${uid}/finishedAt`] = serverTimestamp();
+    this.write(uid, changes);
+  }
+
+  // „Joacă din nou”: încercarea terminată trece în istoric (games/{cod}/history, citit doar de host),
+  // iar jucătorul o ia de la capăt. În clasament contează ultima încercare.
+  replay(uid, p, attempt) {
+    const total = this.questions.length;
+    const answers = {};
+    let score = 0;
+    let correct = 0;
+    for (let i = 0; i < total; i += 1) {
+      const r = this.result(i, uid);
+      if (!r) continue;
+      answers[i] = r;
+      score += r.pts || 0;
+      correct += r.ok ? 1 : 0;
+    }
+    const tries = Array.isArray(p.tries) ? p.tries : Object.values(p.tries || {});
+    const changes = {
+      [`history/${uid}/${attempt}`]: { score, correct, finishedAt: p.finishedAt || null, answers },
+      [`players/${uid}/score`]: 0,
+      [`players/${uid}/correct`]: 0,
+      [`players/${uid}/progress`]: 0,
+      [`players/${uid}/finishedAt`]: null,
+      [`players/${uid}/attempt`]: attempt + 1,
+      [`players/${uid}/tries`]: [...tries, score],
+      [`answers/again/${uid}`]: null,
+      [`turn/${uid}`]: this.turnFor(0, Math.round(serverNow() + GAME.leadMs), null, attempt + 1),
+    };
+    for (let i = 0; i < total; i += 1) {
+      changes[`results/${i}/${uid}`] = null;
+      changes[`answers/${i}/${uid}`] = null;
+    }
     this.write(uid, changes);
   }
 
